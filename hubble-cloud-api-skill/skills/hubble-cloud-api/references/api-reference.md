@@ -1644,8 +1644,8 @@ X-RateLimit-Reset: 1640000000
 
 ## Further Reading
 
-- **SKILL.md**: Quick reference and overview
-- **WORKFLOWS.md**: Step-by-step implementation guides
-- **EXAMPLES.md**: Complete, runnable code examples
-- **TROUBLESHOOTING.md**: Common errors and solutions
-- **OpenAPI Spec**: [resources/hubble-openapi.yaml](./resources/hubble-openapi.yaml)
+- **[../SKILL.md](../SKILL.md)**: Quick reference and overview
+- **[workflows.md](./workflows.md)**: Step-by-step implementation guides
+- **[examples.md](./examples.md)**: Complete, runnable code examples
+- **[troubleshooting.md](./troubleshooting.md)**: Common errors and solutions
+- **OpenAPI Spec**: [../resources/hubble-openapi.yaml](../resources/hubble-openapi.yaml)

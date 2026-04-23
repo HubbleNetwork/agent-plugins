@@ -653,7 +653,7 @@ If issues persist after trying these solutions:
 
 ## Additional Resources
 
-- [API_REFERENCE.md](./API_REFERENCE.md) - Complete endpoint documentation
-- [WORKFLOWS.md](./WORKFLOWS.md) - Step-by-step implementation guides
-- [EXAMPLES.md](./EXAMPLES.md) - Working code examples
-- [SKILL.md](./SKILL.md) - Core skill overview
+- [api-reference.md](./api-reference.md) - Complete endpoint documentation
+- [workflows.md](./workflows.md) - Step-by-step implementation guides
+- [examples.md](./examples.md) - Working code examples
+- [../SKILL.md](../SKILL.md) - Core skill overview
