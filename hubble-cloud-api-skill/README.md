@@ -63,10 +63,10 @@ Claude: I'll help you register a new device...
 The skill includes comprehensive documentation:
 
 - **[SKILL.md](skills/hubble-cloud-api/SKILL.md)** - Core skill instructions (loaded by Claude)
-- **[API_REFERENCE.md](skills/hubble-cloud-api/API_REFERENCE.md)** - Complete endpoint documentation
-- **[WORKFLOWS.md](skills/hubble-cloud-api/WORKFLOWS.md)** - Step-by-step implementation guides
-- **[EXAMPLES.md](skills/hubble-cloud-api/EXAMPLES.md)** - Runnable code examples
-- **[TROUBLESHOOTING.md](skills/hubble-cloud-api/TROUBLESHOOTING.md)** - Common issues and solutions
+- **[references/api-reference.md](skills/hubble-cloud-api/references/api-reference.md)** - Complete endpoint documentation
+- **[references/workflows.md](skills/hubble-cloud-api/references/workflows.md)** - Step-by-step implementation guides
+- **[references/examples.md](skills/hubble-cloud-api/references/examples.md)** - Runnable code examples
+- **[references/troubleshooting.md](skills/hubble-cloud-api/references/troubleshooting.md)** - Common issues and solutions
 - **[resources/hubble-openapi.yaml](skills/hubble-cloud-api/resources/hubble-openapi.yaml)** - Official OpenAPI specification
 
 ## Usage Examples

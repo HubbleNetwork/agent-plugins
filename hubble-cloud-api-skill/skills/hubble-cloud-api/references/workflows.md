@@ -1404,5 +1404,5 @@ These workflows cover the most common Hubble Cloud API integration scenarios:
 4. **API Key Management**: Secure key creation, rotation, and auditing
 5. **Device Batch Operations**: Efficient mass updates for fleet management
 
-For additional examples and code snippets, see [EXAMPLES.md](./EXAMPLES.md).
-For troubleshooting common issues, see [TROUBLESHOOTING.md](./TROUBLESHOOTING.md).
+For additional examples and code snippets, see [examples.md](./examples.md).
+For troubleshooting common issues, see [troubleshooting.md](./troubleshooting.md).

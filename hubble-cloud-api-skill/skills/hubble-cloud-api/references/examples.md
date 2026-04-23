@@ -1225,7 +1225,7 @@ curl -X POST "https://api.hubble.com/api/org/YOUR_ORG_ID/webhooks" \
 
 ## Additional Resources
 
-- [API_REFERENCE.md](./API_REFERENCE.md) - Complete endpoint documentation
-- [WORKFLOWS.md](./WORKFLOWS.md) - Step-by-step guides
-- [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) - Error solutions
-- [SKILL.md](./SKILL.md) - Skill overview
+- [api-reference.md](./api-reference.md) - Complete endpoint documentation
+- [workflows.md](./workflows.md) - Step-by-step guides
+- [troubleshooting.md](./troubleshooting.md) - Error solutions
+- [../SKILL.md](../SKILL.md) - Skill overview
