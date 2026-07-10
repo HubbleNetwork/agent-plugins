@@ -1,0 +1,23 @@
+{
+  "name": "hubble-agents",
+  "version": "1.0.0",
+  "description": "Claude Code agents for Hubble Network: a firmware engineer for flashing devices and standing up gateways, and an API engineer for platform onboarding and data integration",
+  "author": {
+    "name": "Hubble Network",
+    "email": "support@hubble.com",
+    "url": "https://hubble.com"
+  },
+  "homepage": "https://hubble.com/docs",
+  "repository": "https://github.com/HubbleNetwork/agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "hubble",
+    "iot",
+    "bluetooth",
+    "agents",
+    "firmware",
+    "gateway",
+    "cloud-api",
+    "onboarding"
+  ]
+}

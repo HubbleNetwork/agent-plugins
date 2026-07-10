@@ -22,6 +22,50 @@ Complete Claude Skill for Hubble Network Cloud API integration.
 
 [View Plugin Documentation →](./hubble-cloud-api-skill/README.md)
 
+### hubble-device-sdk
+
+Claude Skill for the Hubble Device SDK: firmware that connects any BLE 5.0+ chip to the Hubble Network.
+
+**Features:**
+- Platform setup for Zephyr (Nordic, Silicon Labs), FreeRTOS (TI), ESP-IDF (ESP32), and bare metal
+- Device registration and master key provisioning
+- Encryption mode guidance (DEVICE_UPTIME vs EPOCH_TIME)
+- Build, flash, and cloud verification workflows
+
+[View Plugin Documentation →](./hubble-device-sdk-skill/README.md)
+
+### hubble-mobile-sdk
+
+Claude Skill for the Hubble Gateway SDK for iOS and Android: turn a mobile app into a passive background BLE gateway.
+
+**Features:**
+- iOS integration (SPM, Info.plist, background tasks, permission flow, privacy controls)
+- Android integration (Gradle, manifest and runtime permissions, boot receiver)
+- SDK key handling and App Store submission guidance
+
+[View Plugin Documentation →](./hubble-mobile-sdk-skill/README.md)
+
+### hubble-gateway-sdk
+
+Claude Skill for deploying Hubble BLE gateways on Linux and Raspberry Pi.
+
+**Features:**
+- One-line gateway service install with systemd
+- GPS options (NMEA, u-blox ZED-F9P, gpsd) and fixed-location setups
+- Custom gateway development with the `hubble_gateway` Python library
+
+[View Plugin Documentation →](./hubble-gateway-sdk-skill/README.md)
+
+### hubble-agents
+
+Two Claude Code agents that put the skills above to work.
+
+**Agents:**
+- `hubble-firmware-engineer`: flashes devices with the Device SDK and gets them beaconing, or stands up gateways (Pi/Linux service, mobile SDK) that scan for beacons
+- `hubble-api-engineer`: platform onboarding and data in/out via the Cloud API (keys, registration, webhooks, packet streaming)
+
+[View Plugin Documentation →](./hubble-agents/README.md)
+
 ## Installation
 
 ### Option 1: Add the Marketplace (Recommended)
@@ -152,13 +196,20 @@ claude plugin marketplace remove hubble-agent-plugins
 agent-plugins/
 ├── .claude-plugin/
 │   └── marketplace.json          # Marketplace configuration
-├── hubble-cloud-api-skill/       # Hubble Cloud API plugin
-│   ├── .claude-plugin/
-│   │   └── plugin.json           # Plugin metadata
-│   ├── skills/
-│   │   └── hubble-cloud-api/     # Skill implementation
-│   └── README.md                 # Plugin documentation
+├── hubble-cloud-api-skill/       # Cloud API plugin (devices, packets, webhooks)
+├── hubble-device-sdk-skill/      # Device firmware SDK plugin (Zephyr, FreeRTOS, ESP-IDF)
+├── hubble-mobile-sdk-skill/      # iOS/Android gateway SDK plugin
+├── hubble-gateway-sdk-skill/     # Linux/Raspberry Pi gateway plugin
 └── README.md                     # This file
+
+Each plugin follows the same layout:
+
+plugin-name-skill/
+├── .claude-plugin/
+│   └── plugin.json               # Plugin metadata
+├── skills/
+│   └── skill-name/               # SKILL.md + references/
+└── README.md                     # Plugin documentation
 ```
 
 ### Adding New Plugins

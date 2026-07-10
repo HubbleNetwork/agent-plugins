@@ -1,1651 +1,725 @@
 # Hubble Cloud API Reference
 
-Complete reference documentation for all Hubble Cloud API endpoints with enhanced descriptions, examples, and best practices.
+Complete reference for the Hubble Platform API (`https://api.hubble.com`), generated from the platform's OpenAPI spec. See [../resources/hubble-openapi.yaml](../resources/hubble-openapi.yaml) for the machine-readable version.
 
 ## Table of Contents
 
 - [Base URL & Authentication](#base-url--authentication)
+- [Authorization Scopes](#authorization-scopes)
 - [API Key Management](#api-key-management)
 - [Device Management](#device-management)
 - [Packet Retrieval](#packet-retrieval)
-- [Webhook Management](#webhook-management)
-- [Metrics](#metrics)
+- [Webhooks](#webhooks)
+- [Platform Metrics](#platform-metrics)
 - [Organization Management](#organization-management)
 - [User Management](#user-management)
 - [Invitation Management](#invitation-management)
 - [Billing](#billing)
+- [Errors](#errors)
 
 ## Base URL & Authentication
 
 **Base URL**: `https://api.hubble.com`
 
-**Authentication**: All endpoints require Bearer token authentication:
+All endpoints require Bearer token authentication:
 
 ```http
-Authorization: Bearer <your-jwt-token>
+Authorization: Bearer <api-key>
 ```
 
-**Organization ID**: Required in URL path for all endpoints. Find your organization ID at:
-- Hubble Dashboard → Developer → API Tokens
-- Or Organization Settings
+Generate API keys from the Hubble Dashboard (Developer Tools → API Tokens) or via the key provisioning endpoint below. You'll also need your `org_id`, shown in the same Dashboard sections.
+
+## Authorization Scopes
+
+Every endpoint's required scope is listed with it below. The complete scope enum:
+
+| Scope | Grants |
+|---|---|
+| `read-api-keys` / `write-api-keys` | List/validate keys; provision, update, delete keys |
+| `read-devices` / `write-devices` | List/get devices; register, update, delete devices |
+| `read-packets` | Retrieve packet data |
+| `read-webhooks` / `write-webhooks` | List webhooks; create, update, delete webhooks |
+| `read-users` / `write-users` | List users; add, update, remove users |
+| `read-invitations` / `write-invitations` | List invites; create and revoke invites |
+| `read-organization-metadata` / `write-organization-metadata` | Read/update org metadata |
+| `read-platform-metrics` | API, packet, webhook, and device metrics |
+| `read-billing-invoices` | Invoices, invoice PDFs, subscription, payment methods |
+| `read-billing-usage` | Usage records and billing-period active devices |
+
+**Important**: If you create a key with no scopes specified, it gets ALL scopes (admin-level access). Always pass an explicit scope list for least privilege.
 
 ## API Key Management
 
-### Check API Key Validity
+### Validate an API Key
 
 **Endpoint**: `GET /api/org/{org_id}/check`
 
-**Purpose**: Validate that your current API key is active and has valid scopes.
+Confirms the calling key is valid for the organization. Response is minimal:
 
-**When to use**:
-- Testing new API keys after generation
-- Debugging authentication issues
-- Health checks in monitoring systems
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/check" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
-{
-  "valid": true,
-  "scopes": ["devices:read", "devices:write", "packets:read"],
-  "organization_id": "7db20441-a04c-49ba-8089-1197b3a66a4b",
-  "expires_at": "2025-12-31T23:59:59Z"
-}
+{ "org_id": "7db20441-a04c-49ba-8089-1197b3a66a4b" }
 ```
 
-**Error Responses**:
-- `401 Unauthorized`: Invalid or expired token
-- `403 Forbidden`: Token valid but lacks permissions
+A `401` means the key is missing, invalid, or expired.
 
 ---
 
-### Create API Key
+### Provision an API Key
 
-**Endpoint**: `POST /api/org/{org_id}/key`
+**Endpoint**: `POST /api/org/{org_id}/key` (scope: `write-api-keys`)
 
-**Purpose**: Generate a new API key with specified authorization scopes.
+**Request body** (all fields optional; body itself optional):
 
-**When to use**:
-- Initial API integration setup
-- Key rotation workflows
-- Creating application-specific keys
-
-**Request**:
-```bash
-curl -X POST "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/key" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Production API Key",
-    "scopes": ["devices:read", "devices:write", "packets:read", "webhooks:write"]
-  }'
-```
-
-**Request Body**:
 ```json
 {
-  "name": "string",        // Human-readable key name
-  "scopes": ["string"]     // Array of scope strings
-}
-```
-
-**Available Scopes**:
-- `api_keys:read`, `api_keys:write`
-- `devices:read`, `devices:write`
-- `packets:read`
-- `webhooks:read`, `webhooks:write`
-- `users:read`, `users:write`
-- `invitations:read`, `invitations:write`
-- `organization:read`, `organization:write`
-- `metrics:read`
-- `billing:read`
-
-**Response** (201 Created):
-```json
-{
-  "key_id": "550e8400-e29b-41d4-a716-446655440000",
   "name": "Production API Key",
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "scopes": ["devices:read", "devices:write", "packets:read", "webhooks:write"],
-  "created_at": "2024-01-15T10:30:00Z"
+  "scopes": ["read-devices", "write-devices", "read-packets"],
+  "expires_at_seconds": 1767225600
 }
 ```
 
-**Important**: The `token` field is only returned once. Store it securely immediately.
+- `scopes`: omit and the key is created with **all scopes** (admin-level). Pass a list for least privilege.
+- `expires_at_seconds`: UTC seconds. Set `0` for a key that never expires.
 
-**Error Responses**:
-- `400 Bad Request`: Invalid scope requested
-- `403 Forbidden`: Insufficient permissions to create keys
+**Response** (200):
+
+```json
+{
+  "key_id": "key_1234567890abcdef",
+  "key_name": "Production API Key",
+  "created_at": 1704067200,
+  "expires_at_seconds": 1767225600,
+  "scopes": ["read-devices", "write-devices", "read-packets"],
+  "key": "eyJhbGc..."
+}
+```
+
+The `key` field is returned only at creation. Store it securely; it can't be retrieved later.
 
 ---
 
 ### List API Keys
 
-**Endpoint**: `GET /api/org/{org_id}/key`
+**Endpoint**: `GET /api/org/{org_id}/key` (scope: `read-api-keys`)
 
-**Purpose**: List all API keys for your organization (tokens are never returned, only metadata).
-
-**When to use**:
-- Auditing active API keys
-- Identifying keys to rotate or revoke
-- Checking key scopes
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/key" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
-```json
-{
-  "keys": [
-    {
-      "key_id": "550e8400-e29b-41d4-a716-446655440000",
-      "name": "Production API Key",
-      "scopes": ["devices:read", "devices:write", "packets:read"],
-      "created_at": "2024-01-15T10:30:00Z",
-      "last_used_at": "2024-01-20T14:22:00Z"
-    }
-  ]
-}
-```
+Returns `{ "keys": [ ... ] }` of key metadata (`key_id`, `key_name`, `created_at`, `expires_at_seconds`, `scopes`). Key material is never returned.
 
 ---
 
-### Update API Key Metadata
+### Update an API Key
 
-**Endpoint**: `PATCH /api/org/{org_id}/key/{key_id}`
+**Endpoint**: `PATCH /api/org/{org_id}/key/{key_id}` (scope: `write-api-keys`)
 
-**Purpose**: Update API key name or other metadata (scopes cannot be changed; create new key instead).
+Update fields use a `set_` prefix. Scopes and expiration CAN be changed in place:
 
-**Request**:
-```bash
-curl -X PATCH "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/key/550e8400-e29b-41d4-a716-446655440000" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Renamed Production Key"}'
-```
-
-**Response** (200 OK):
 ```json
 {
-  "key_id": "550e8400-e29b-41d4-a716-446655440000",
-  "name": "Renamed Production Key",
-  "scopes": ["devices:read", "devices:write"],
-  "updated_at": "2024-01-21T09:15:00Z"
+  "set_name": "Renamed Key",
+  "set_scopes": ["read-devices", "read-packets"],
+  "set_expires_at_seconds": 0
 }
 ```
 
+`set_expires_at_seconds: 0` removes expiration.
+
 ---
 
-### Delete API Key
+### Delete an API Key
 
-**Endpoint**: `DELETE /api/org/{org_id}/key/{key_id}`
+**Endpoint**: `DELETE /api/org/{org_id}/key/{key_id}` (scope: `write-api-keys`)
 
-**Purpose**: Revoke an API key (immediate effect, cannot be undone).
+Permanent and immediate; systems using the key start getting `401`s. Response: `{ "key_id": "..." }`.
 
-**When to use**:
-- Key rotation after creating replacement
-- Security incident response
-- Decommissioning applications
+---
 
-**Request**:
-```bash
-curl -X DELETE "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/key/550e8400-e29b-41d4-a716-446655440000" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
+### List Key Scopes
 
-**Response** (200 OK):
+**Endpoint**: `GET /api/org/{org_id}/key_scopes` (scope: `read-api-keys`)
+
+Returns every available scope with a display name:
+
 ```json
-{
-  "message": "API key successfully deleted",
-  "key_id": "550e8400-e29b-41d4-a716-446655440000"
-}
+{ "scopes": [ { "scope_id": "read-devices", "display_name": "Read Devices" } ] }
 ```
-
-**Warning**: This operation is immediate. Any systems using the deleted key will receive 401 errors.
-
----
-
-### List Available Scopes
-
-**Endpoint**: `GET /api/org/{org_id}/key_scopes`
-
-**Purpose**: Get complete list of authorization scopes available for API keys.
-
-**When to use**:
-- Before creating new API keys
-- Understanding permission model
-- Documenting integrations
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/key_scopes" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
-```json
-{
-  "scopes": [
-    {
-      "scope": "devices:read",
-      "description": "View device information and list devices"
-    },
-    {
-      "scope": "devices:write",
-      "description": "Register, update, and delete devices"
-    },
-    {
-      "scope": "packets:read",
-      "description": "Query and stream packet data"
-    }
-  ]
-}
-```
-
----
 
 ## Device Management
 
-### Register Devices (Batch)
+### Register New Devices
 
-**Endpoint**: `POST /api/v2/org/{org_id}/devices`
+**Endpoint**: `POST /api/v2/org/{org_id}/devices` (scope: `write-devices`)
 
-**Purpose**: Register multiple Bluetooth devices with Hubble Network in a single API call. The API generates device credentials automatically.
+Registers 1–1,000 devices in one call. The API generates device IDs and encryption keys.
 
-**When to use**:
-- Initial device onboarding
-- Mass device provisioning (up to 1,000 devices per request)
-- Fleet deployment
-- Testing and development
+**Query parameters**:
+- `key_format`: `base64` (default) or `hex` for the returned `key` encoding
 
-**Request**:
-```bash
-curl -X POST "https://api.hubble.com/api/v2/org/7db20441-a04c-49ba-8089-1197b3a66a4b/devices" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "n_devices": 100,
-    "encryption": "AES-128-CTR"
-  }'
-```
+**Request body** (`encryption` is the only required field):
 
-**Request Body**:
 ```json
 {
-  "n_devices": 100,           // Number of devices to provision (1-1000)
-  "encryption": "AES-128-CTR" // Encryption type: AES-256-CTR, AES-128-CTR, or NONE
+  "n_devices": 2,
+  "encryption": "AES-256-CTR",
+  "names": ["sensor-001", "sensor-002"],
+  "tags": [{ "location": "warehouse-a" }, { "location": "warehouse-b" }],
+  "eid_rotation": { "counter_source": "DEVICE_UPTIME" },
+  "install_locations": [{ "lat": 47.61, "long": -122.32, "location_name": "Seattle HQ" }]
 }
 ```
 
-**Parameters**:
-- `n_devices` (integer, required): Number of devices to create. Must be between 1 and 1000.
-- `encryption` (string, required): Encryption type. Possible values:
-  - `AES-256-CTR` - AES-256 encryption (recommended for production)
-  - `AES-128-CTR` - AES-128 encryption (balanced security/performance)
-  - `NONE` - No encryption (testing/development only)
+- `n_devices`: 1–1000, default 1.
+- `encryption`: `AES-256-CTR` (32-byte key), `AES-128-CTR` (16-byte key), `AES-128-EAX` (16-byte key, IN100 protocol), or `NONE`. Match your firmware's encryption library.
+- `names`, `tags`, `install_locations`: optional arrays; if provided, length must equal `n_devices`.
+- `eid_rotation.counter_source`: `UNIX_TIME` (default; device needs accurate epoch time, e.g. an RTC) or `DEVICE_UPTIME` (timeless encryption, no clock needed). This mirrors the Device SDK's encryption mode and must match what the firmware uses.
+- `eid_rotation.period_exponent`: AES-128-EAX only. Base-2 exponent of the EID rotation period in seconds, 10–15 inclusive, default 15 (32,768 s ≈ 9 h).
 
-**Response** (200 OK):
+**Response** (200):
+
 ```json
 {
   "devices": [
     {
-      "device_id": "ed30d987-d4cd-479e-a829-aa3c1423234f",
-      "name": "",
-      "created_ts": 1767129870,
-      "tags": {
-        "_env": "production"
-      },
-      "protocol": {
-        "terrestrial": {
-          "version": 0
-        }
-      },
-      "key": "+RMmyRBdwEF22RLLo4/cuw=="
-    },
-    // ... additional devices
+      "device_id": "6ea53e36-b7fb-429f-8c2e-d536cab71089",
+      "name": "sensor-001",
+      "created_ts": 1734567890,
+      "tags": { "_env": "production" },
+      "protocol": { "terrestrial": { "version": 0 } },
+      "eid_rotation": { "counter_source": "DEVICE_UPTIME" },
+      "key": "YWJjZGVmZw=="
+    }
   ]
 }
 ```
 
-**Response Fields**:
-- `device_id`: Unique UUID for the device
-- `key`: Base64-encoded device encryption key (store securely!)
-- `created_ts`: Unix timestamp of device creation
-- `tags`: Auto-assigned tags including environment
-- `protocol`: Protocol configuration
-
-**Important Notes**:
-- Device credentials (IDs and keys) are generated by the API
-- Store the returned device keys securely - they cannot be retrieved later
-- The API enforces daily provisioning limits per organization
-- Devices are created in batches for optimal performance
-
-**Error Responses**:
-- `400 Bad Request`: Invalid n_devices value (must be 1-1000) or invalid encryption type
-- `400 Bad Request`: Daily provisioned devices limit exceeded
-- `401 Unauthorized`: Invalid or missing API key
-- `403 Forbidden`: Insufficient permissions (requires `devices:write` scope)
+Store each `key` immediately: Hubble doesn't keep a recoverable copy. Every device always carries an `_env` platform tag (`production` or `sandbox`).
 
 ---
 
 ### List Devices
 
-**Endpoint**: `GET /api/org/{org_id}/devices`
+**Endpoint**: `GET /api/org/{org_id}/devices` (scope: `read-devices`)
 
-**Purpose**: Retrieve all devices registered to your organization with filtering and sorting.
+For inventory management, not packet data (use Retrieve Organization Packets for that).
 
-**When to use**:
-- Device inventory management
-- Finding devices by tags or name patterns
-- Exporting device metadata
-- Preparing for batch updates
+**Query parameters**:
+- `limit`: page size, 10–1000, default 250
+- `filter_tags`: platform tag match, e.g. `filter_tags=_env:production` (repeatable)
+- `filter_created_ts`: `between:{after}:{before}` in Unix seconds; `after` inclusive, `before` exclusive
+- `filter_most_recent_packet_ts`: same `between` operator; recent-packet values update periodically, not in real time
+- `sort_field`: `created_ts` or `most_recent_packet_ts`
+- `sort_ascending`: boolean, default `true`
+- `Continuation-Token` **header** for paging
 
-**Query Parameters**:
-- `platform_tag` (string): Filter by platform tag (e.g., `hubnet.platform=LoRaWAN`)
-- `tag` (string): Filter by custom tag (e.g., `location=warehouse-a`)
-- `name_pattern` (string): Filter devices by name (case-insensitive substring match)
-- `created_after` (ISO-8601): Only devices created after this timestamp
-- `created_before` (ISO-8601): Only devices created before this timestamp
-- `sort` (string): Sort field (`name`, `created_at`, `updated_at`)
-- `order` (string): Sort order (`asc`, `desc`)
-- `limit` (integer): Max results per page (default 100, max 1000)
+**Useful filter recipes**:
+- Never-active devices: `filter_most_recent_packet_ts=between:0:1`
+- Active in last 24 h: `filter_most_recent_packet_ts=between:{now-86400}:{now}`
+- Registered in last 24 h: `filter_created_ts=between:{now-86400}:{now}`
 
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/devices?platform_tag=hubnet.platform%3DLoRaWAN&sort=created_at&order=desc&limit=50" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
+**Response** (200): `{ "devices": [ ... ] }` of device objects:
 
-**Response** (200 OK):
 ```json
 {
-  "devices": [
-    {
-      "id": "device-uuid-1",
-      "name": "Temperature Sensor #1",
-      "dev_eui": "70B3D54996C4C5A7",
-      "status": "active",
-      "tags": {
-        "location": "warehouse-a",
-        "hubnet.platform": "LoRaWAN"
-      },
-      "created_at": "2024-01-15T10:30:00Z",
-      "updated_at": "2024-01-20T14:22:00Z"
-    }
-  ],
-  "total_count": 127,
-  "page_size": 50
-}
-```
-
-**Pagination**: Use `Continuation-Token` header if `total_count > page_size`.
-
-**Example: Find All Warehouse Devices**:
-```bash
-curl "https://api.hubble.com/api/org/YOUR_ORG_ID/devices?tag=location%3Dwarehouse-a"
-```
-
----
-
-### Get Device Details
-
-**Endpoint**: `GET /api/org/{org_id}/devices/{device_id}`
-
-**Purpose**: Retrieve complete information for a specific device.
-
-**When to use**:
-- Verifying device registration
-- Checking device status and tags
-- Retrieving device metadata before updates
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/devices/device-uuid-1" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
-```json
-{
-  "device": {
-    "id": "device-uuid-1",
-    "name": "Temperature Sensor #1",
-    "dev_eui": "70B3D54996C4C5A7",
-    "device_key": "YmFzZTY0X2VuY29kZWRfa2V5X2hlcmU=",
-    "status": "active",
-    "tags": {
-      "location": "warehouse-a",
-      "sensor_type": "temperature",
-      "hubnet.platform": "LoRaWAN"
-    },
-    "last_seen_at": "2024-01-20T14:22:00Z",
-    "packet_count": 1523,
-    "created_at": "2024-01-15T10:30:00Z",
-    "updated_at": "2024-01-20T14:22:00Z"
+  "name": "sensor-001",
+  "id": "6ea53e36-b7fb-429f-8c2e-d536cab71089",
+  "created_ts": 1734567890,
+  "tags": { "_env": "production", "location": "warehouse-a" },
+  "encryption": "AES-256-CTR",
+  "eid_rotation": { "counter_source": "UNIX_TIME" },
+  "install_location": { "lat": 47.61, "long": -122.32 },
+  "most_recent_packet": {
+    "terrestrial": { "timestamp": 1704153598.456, "location": { "latitude": 37.775, "longitude": -122.4195 } },
+    "satellite": null
   }
 }
 ```
 
-**Error Responses**:
-- `404 Not Found`: Device ID doesn't exist or belongs to different organization
+`most_recent_packet` is a periodically refreshed sample, empty for devices that have never transmitted. When sorting by `most_recent_packet_ts`, pagination can return duplicates (ascending) or skip devices (descending) if new packets arrive mid-pagination.
+
+---
+
+### Get Device
+
+**Endpoint**: `GET /api/org/{org_id}/devices/{device_id}` (scope: `read-devices`)
+
+Returns a single device object (same shape as List Devices). Device keys are never returned after registration.
 
 ---
 
 ### Update Device
 
-**Endpoint**: `PATCH /api/org/{org_id}/devices/{device_id}`
+**Endpoint**: `PATCH /api/org/{org_id}/devices/{device_id}` (scope: `write-devices`)
 
-**Purpose**: Update device metadata, name, or tags.
+Update fields use the `set_` prefix:
 
-**When to use**:
-- Renaming devices
-- Adding or updating custom tags
-- Changing device configuration
-
-**Request**:
-```bash
-curl -X PATCH "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/devices/device-uuid-1" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Temperature Sensor - Updated Name",
-    "tags": {
-      "location": "warehouse-b",
-      "maintenance": "scheduled-2024-02"
-    }
-  }'
-```
-
-**Request Body** (all fields optional):
 ```json
 {
-  "name": "string",
-  "tags": {
-    "key": "value"
-  }
+  "set_name": "sensor-001-renamed",
+  "set_tags": { "location": "warehouse-b" },
+  "set_install_location": { "lat": 47.62, "long": -122.33, "location_name": "New site" }
 }
 ```
 
-**Response** (200 OK):
-```json
-{
-  "device": {
-    "id": "device-uuid-1",
-    "name": "Temperature Sensor - Updated Name",
-    "dev_eui": "70B3D54996C4C5A7",
-    "tags": {
-      "location": "warehouse-b",
-      "maintenance": "scheduled-2024-02",
-      "hubnet.platform": "LoRaWAN"
-    },
-    "updated_at": "2024-01-21T09:15:00Z"
-  }
-}
-```
+- `set_tags` **replaces** the device's custom tags with the provided map (up to 10 tags; keys ≤ 32 chars, values ≤ 128 chars).
+- To clear an install location, send `lat`/`long` of `0,0`.
 
-**Note**: Tags are merged, not replaced. To remove a tag, set its value to `null`.
+Response: the updated device object.
 
 ---
 
 ### Batch Update Devices
 
-**Endpoint**: `PATCH /api/org/{org_id}/devices`
+**Endpoint**: `PATCH /api/org/{org_id}/devices` (scope: `write-devices`)
 
-**Purpose**: Update multiple devices in a single request (up to 1,000 devices).
+Up to 1,000 updates per request:
 
-**When to use**:
-- Mass tag updates (e.g., deployment location changes)
-- Batch renaming with patterns
-- Fleet-wide configuration changes
-- Optimizing API usage and rate limits
-
-**Request**:
-```bash
-curl -X PATCH "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/devices" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "updates": [
-      {
-        "device_id": "device-uuid-1",
-        "name": "Sensor 001",
-        "tags": {"deployment": "phase-2"}
-      },
-      {
-        "device_id": "device-uuid-2",
-        "name": "Sensor 002",
-        "tags": {"deployment": "phase-2"}
-      }
-    ]
-  }'
-```
-
-**Request Body**:
 ```json
 {
   "updates": [
-    {
-      "device_id": "string",    // Required
-      "name": "string",          // Optional
-      "tags": {"key": "value"}   // Optional
-    }
+    { "device_id": "6ea53e36-...", "set_name": "Device 1" },
+    { "device_id": "7fb64f47-...", "set_tags": { "location": "warehouse-b" } }
   ]
 }
 ```
 
-**Constraints**:
-- Maximum 1,000 devices per request
-- Each update is atomic (either succeeds or fails independently)
-- Partial failures are reported in response
-
-**Response** (200 OK):
-```json
-{
-  "results": [
-    {
-      "device_id": "device-uuid-1",
-      "status": "success",
-      "device": { /* updated device object */ }
-    },
-    {
-      "device_id": "device-uuid-2",
-      "status": "error",
-      "error": "Device not found"
-    }
-  ],
-  "total_requested": 2,
-  "successful": 1,
-  "failed": 1
-}
-```
-
-**Best Practice**: Check `results` array for per-device status. Don't assume all updates succeeded.
+Each update is idempotent. On a `5xx`, some updates may have applied and others not; retry the whole request to converge. Response: `{ "devices": [ ... ] }` with the updated device objects.
 
 ---
 
 ### Batch Delete Devices
 
-**Endpoint**: `DELETE /api/org/{org_id}/devices`
+**Endpoint**: `DELETE /api/org/{org_id}/devices` (scope: `write-devices`)
 
-**Purpose**: Delete multiple devices in a single request (up to 1,000 devices).
-
-**When to use**:
-- Mass device decommissioning
-- Cleaning up test devices
-- Fleet management and lifecycle operations
-- Optimizing API usage and rate limits
-
-**Request**:
-```bash
-curl -X DELETE "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/devices" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "device_ids": [
-      "ed30d987-d4cd-479e-a829-aa3c1423234f",
-      "3f8b1c2a-5d9e-4a7b-9c3d-1e5f7a8b9c0d",
-      "7a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"
-    ]
-  }'
-```
-
-**Request Body**:
 ```json
-{
-  "device_ids": [
-    "uuid-string-1",
-    "uuid-string-2"
-  ]
-}
+{ "device_ids": ["6ea53e36-...", "7fb64f47-..."] }
 ```
 
-**Parameters**:
-- `device_ids` (array of UUIDs, required): Array of device IDs to delete. Must contain 1-1000 device IDs.
-
-**Constraints**:
-- Maximum 1,000 devices per request
-- Device IDs must be valid UUIDs
-- Deleted devices cannot be recovered
-- Associated data (packets, metrics) may be retained per retention policy
-
-**Response** (200 OK):
-```json
-{
-  "deleted": 3,
-  "failed": 0,
-  "errors": []
-}
-```
-
-**Response** (207 Multi-Status) - Partial Success:
-```json
-{
-  "deleted": 2,
-  "failed": 1,
-  "errors": [
-    {
-      "device_id": "invalid-uuid",
-      "error": "Device not found"
-    }
-  ]
-}
-```
-
-**Response Fields**:
-- `deleted`: Number of successfully deleted devices
-- `failed`: Number of devices that failed to delete
-- `errors`: Array of error details for failed deletions
-
-**Error Responses**:
-- `400 Bad Request`: Invalid device_ids format or empty array
-- `400 Bad Request`: Too many device IDs (exceeds 1000 limit)
-- `401 Unauthorized`: Invalid or missing API key
-- `403 Forbidden`: Insufficient permissions (requires `devices:write` scope)
-- `404 Not Found`: Organization not found
-
-**Important Notes**:
-- Deletion is permanent and cannot be undone
-- Successfully deleted devices are immediately removed from all API responses
-- Packet data may be retained according to your organization's retention policy
-- Use with caution in production environments
-- Consider implementing confirmation prompts in your application
-
-**Best Practice**:
-- Verify device IDs before deletion
-- Implement audit logging for deletion operations
-- Use batch operations to minimize API calls and improve performance
-- Handle partial failures gracefully by checking the response
+Up to 1,000 IDs. Idempotent per delete; retry the whole batch after a `5xx`. Response: `200` with an empty object. Deletion is permanent.
 
 ---
+
+### Delete Device
+
+**Endpoint**: `DELETE /api/org/{org_id}/devices/{device_id}` (scope: `write-devices`)
+
+Deletes one device. Response: `200` with an empty object.
 
 ## Packet Retrieval
 
-### Stream Packets
+### Retrieve Organization Packets
 
-**Endpoint**: `GET /api/org/{org_id}/packets`
+**Endpoint**: `GET /api/org/{org_id}/packets` (scope: `read-packets`)
 
-**Purpose**: Retrieve packets with streaming pagination using continuation tokens.
+This endpoint acts as a **data stream**. Packets return in ascending order by when Hubble detected them. Granular packet data is available up to **30 days** back.
 
-**When to use**:
-- Historical packet analysis
-- Batch data processing
-- Backfilling databases
-- Data export for analytics
+**Query parameters** (initial request only):
+- `start`: UTC timestamp in **seconds** (integer). Defaults to 7 days ago.
+- `end`: UTC seconds. Omit to leave the stream open and keep polling for new packets.
+- `device_id`: filter to one device. For troubleshooting only, not high-volume retrieval; single-device streams close when they reach current time.
+- `filter_tags`: **platform tags only** (`_env:production`, `_env:sandbox`). Custom tags aren't queryable here. Repeat the param for multiple tags: AND across different keys, OR across the same key.
 
-**Query Parameters**:
-- `start_time` (ISO-8601): Start of time range (default: 7 days ago)
-- `end_time` (ISO-8601): End of time range (default: now)
-- `device_id` (string): Filter by specific device UUID
-- `platform_tag` (string): Filter by platform tag
-- `limit` (integer): Results per page (default 100, max 1000)
+**Pagination / streaming**:
+1. Make the initial request with query params.
+2. Read the `Continuation-Token` **response header**. Max page size is 1,000 packets.
+3. Pass it back as a **request header** on the next call. Once a token is supplied, all other query params are ignored (the token carries the query state).
+4. An empty-string token means no new packets right now. If the stream is open (`end` omitted), keep the last non-empty token and poll again later.
+5. Honor the `Retry-After` response header (0–300 s): on a `200` it's the suggested wait before the next poll; on a `429` it's the backoff to avoid repeat rate-limiting.
 
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/packets?start_time=2024-01-15T00:00:00Z&end_time=2024-01-16T00:00:00Z&limit=500" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
+**Packet object**:
 
-**Response** (200 OK):
 ```json
 {
-  "packets": [
-    {
-      "packet_id": "packet-uuid-1",
-      "device_id": "device-uuid-1",
-      "payload": "SGVsbG8gV29ybGQ=",
-      "sequence_number": 1234,
-      "received_at": "2024-01-15T10:30:00Z",
-      "gateway_id": "gateway-abc123",
-      "rssi": -95,
-      "snr": 8.5,
-      "metadata": {
-        "latitude": 37.7749,
-        "longitude": -122.4194,
-        "accuracy": 50
-      }
-    }
-  ],
-  "count": 500,
-  "has_more": true
+  "location": {
+    "latitude": 37.7749,
+    "longitude": -122.4194,
+    "altitude": 12.5,
+    "horizontal_accuracy": 8.2,
+    "vertical_accuracy": 15.0,
+    "timestamp": 1704153600.123
+  },
+  "device": {
+    "id": "6ea53e36-b7fb-429f-8c2e-d536cab71089",
+    "name": "sensor-001",
+    "tags": { "_env": "production" },
+    "payload": "SGVsbG8gV29ybGQ=",
+    "rssi": -65.5,
+    "timestamp": 1704153600.123,
+    "counter": 12345,
+    "sequence_number": 678
+  },
+  "network_type": "TERRESTRIAL",
+  "gateway": { "gateway_id": "0d9c2f1e-...", "service_id": "fca6" }
 }
 ```
 
-**Response Headers**:
-```
-Continuation-Token: eyJsYXN0X3RpbWVzdGFtcCI6MTY0MDAwMDAwMH0=
-```
+Field semantics:
+- `network_type`: `TERRESTRIAL` or `SATELLITE`.
+- **TERRESTRIAL**: `location.*` is the scanning gateway's most recent GPS lock (`location.timestamp` is the lock time). `device.timestamp` is when the gateway detected the packet; `device.rssi` is the gateway-measured signal strength.
+- **SATELLITE**: `location.timestamp` and `device.timestamp` are identical (satellite detection time).
+- `device.payload`: the decrypted payload, Base64-encoded.
+- `gateway`: present only on **self-provided** packets (your own gateways, `provider_id == org_id`) that carried gateway context at ingest. `gateway_id` is the UUID issued at gateway registration; `service_id` is the scanned BLE service UUID (`fca6` for Hubble).
+- Timestamps are Unix epoch **seconds** (floating point). Multiply by 1000 for JS `Date`.
 
-**Pagination Pattern**:
-1. Make initial request
-2. Process packets
-3. Check for `Continuation-Token` header
-4. If present, repeat request with `Continuation-Token` header set
-5. Continue until no token returned
+## Webhooks
 
-**Example with Continuation**:
-```bash
-# Second request
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/packets?start_time=2024-01-15T00:00:00Z" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Continuation-Token: eyJsYXN0X3RpbWVzdGFtcCI6MTY0MDAwMDAwMH0="
+### Webhook Delivery Format
+
+Hubble POSTs packet batches to your endpoint. The body is the same `{ "packets": [ ... ] }` shape as the packets endpoint above (1 to `max_batch_size` packets per request). Every delivery carries the header:
+
+```
+HTTP-X-HUBBLE-TOKEN: <your webhook secret>
 ```
 
-**Payload Decoding**: Packet payloads are Base64-encoded:
-```python
-import base64
-decoded_payload = base64.b64decode("SGVsbG8gV29ybGQ=")
-# Result: b'Hello World'
-```
-
-**Time Range Best Practices**:
-- Default 7-day window balances performance and completeness
-- For large exports, use smaller time windows (1-day chunks)
-- Timestamps are UTC (ISO-8601 format)
+Validate it before processing. Return `200` on success; non-2xx responses are retried. (The spec documents this contract as the example endpoint `POST /api/webhook/testBatch`.)
 
 ---
 
-### Test Webhook (Example Endpoint)
+### Create a Webhook Endpoint
 
-**Endpoint**: `POST /api/webhook/testBatch`
+**Endpoint**: `POST /api/org/{org_id}/webhooks` (scope: `write-webhooks`)
 
-**Purpose**: Example endpoint showing webhook request format (for testing your webhook implementation).
-
-**When to use**:
-- Testing webhook endpoint before registering
-- Understanding webhook payload structure
-- Debugging webhook integrations
-
-**Example Webhook Request from Hubble**:
-```http
-POST /your/webhook/endpoint HTTP/1.1
-Host: your-domain.com
-Content-Type: application/json
-HTTP-X-HUBBLE-TOKEN: your-webhook-secret
-
+```json
 {
-  "packets": [
-    {
-      "packet_id": "packet-uuid-1",
-      "device_id": "device-uuid-1",
-      "payload": "SGVsbG8gV29ybGQ=",
-      "sequence_number": 1234,
-      "received_at": "2024-01-15T10:30:00Z",
-      "metadata": { ... }
-    }
-  ]
+  "url": "https://your-domain.com/webhook/hubble",
+  "name": "Production Webhook",
+  "max_batch_size": 100
 }
 ```
 
-**Webhook Response Requirements**:
-- Return `200 OK` for successful receipt
-- Any 2xx status code accepted
-- Non-2xx triggers automatic retry with exponential backoff
-- Timeout: 30 seconds
+- `max_batch_size`: 10–1000, default 100.
+- You do NOT supply the secret. **Hubble generates it** and returns it once in the creation response:
+
+```json
+{
+  "webhook_id": "wh_...",
+  "org_id": "7db20441-...",
+  "name": "Production Webhook",
+  "url": "https://your-domain.com/webhook/hubble",
+  "max_batch_size": 100,
+  "secret": "generated-secret-value"
+}
+```
+
+Store the secret immediately; list responses don't include it.
 
 ---
 
-## Webhook Management
+### List Registered Webhooks
 
-### Create Webhook
+**Endpoint**: `GET /api/org/{org_id}/webhooks` (scope: `read-webhooks`)
 
-**Endpoint**: `POST /api/org/{org_id}/webhooks`
-
-**Purpose**: Register a webhook endpoint to receive real-time packet notifications.
-
-**When to use**:
-- Setting up real-time packet processing
-- Event-driven architectures
-- Avoiding API polling
-
-**Request**:
-```bash
-curl -X POST "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/webhooks" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "url": "https://your-domain.com/webhook/hubble",
-    "name": "Production Webhook",
-    "max_batch_size": 100,
-    "secret": "your-secret-token-for-validation"
-  }'
-```
-
-**Request Body**:
-```json
-{
-  "url": "string",              // HTTPS endpoint URL
-  "name": "string",             // Human-readable name
-  "max_batch_size": 100,        // Packets per request (10-1000)
-  "secret": "string"            // Optional validation token
-}
-```
-
-**Response** (201 Created):
-```json
-{
-  "webhook": {
-    "webhook_id": "webhook-uuid-1",
-    "url": "https://your-domain.com/webhook/hubble",
-    "name": "Production Webhook",
-    "max_batch_size": 100,
-    "secret": "your-secret-token-for-validation",
-    "status": "active",
-    "created_at": "2024-01-15T10:30:00Z"
-  }
-}
-```
-
-**Webhook Behavior**:
-- Hubble batches packets up to `max_batch_size`
-- Sends POST request to your URL
-- Includes `HTTP-X-HUBBLE-TOKEN` header with your secret
-- Retries on failure with exponential backoff
-
-**Security**: Always validate `HTTP-X-HUBBLE-TOKEN` header to prevent spoofing.
+Returns `{ "webhooks": [ ... ] }` with `webhook_id`, `org_id`, `name`, `url`, `max_batch_size`. No secret, no delivery stats (use Webhook Metrics for delivery health).
 
 ---
 
-### List Webhooks
+### Update a Webhook Endpoint
 
-**Endpoint**: `GET /api/org/{org_id}/webhooks`
+**Endpoint**: `PATCH /api/org/{org_id}/webhooks/{webhook_id}` (scope: `write-webhooks`)
 
-**Purpose**: List all registered webhooks for your organization.
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/webhooks" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
-{
-  "webhooks": [
-    {
-      "webhook_id": "webhook-uuid-1",
-      "url": "https://your-domain.com/webhook/hubble",
-      "name": "Production Webhook",
-      "max_batch_size": 100,
-      "status": "active",
-      "last_delivery_at": "2024-01-20T14:22:00Z",
-      "total_deliveries": 15234,
-      "failed_deliveries": 12,
-      "created_at": "2024-01-15T10:30:00Z"
-    }
-  ]
-}
+{ "set_name": "Renamed", "set_url": "https://new.example.com/hook", "set_max_batch_size": 500 }
 ```
 
 ---
 
-### Update Webhook
+### Delete a Webhook Endpoint
 
-**Endpoint**: `PATCH /api/org/{org_id}/webhooks/{webhook_id}`
+**Endpoint**: `DELETE /api/org/{org_id}/webhooks/{webhook_id}` (scope: `write-webhooks`)
 
-**Purpose**: Update webhook configuration (URL, batch size, secret).
+Stops all traffic to the endpoint. Response: `200` with an empty object.
 
-**Request**:
-```bash
-curl -X PATCH "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/webhooks/webhook-uuid-1" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "max_batch_size": 500,
-    "name": "Updated Production Webhook"
-  }'
-```
+## Platform Metrics
 
-**Request Body** (all fields optional):
-```json
-{
-  "url": "string",
-  "name": "string",
-  "max_batch_size": 500,
-  "secret": "string"
-}
-```
+All four metrics endpoints share the same time parameters, scope `read-platform-metrics`:
 
-**Response** (200 OK):
-```json
-{
-  "webhook": {
-    "webhook_id": "webhook-uuid-1",
-    "url": "https://your-domain.com/webhook/hubble",
-    "name": "Updated Production Webhook",
-    "max_batch_size": 500,
-    "updated_at": "2024-01-21T09:15:00Z"
-  }
-}
-```
+- `days`: 1–365, default 1. Max is further restricted so total buckets ≤ 365.
+- `time_interval`: `hour`, `day`, or `month`. Defaults by `days`: 1 day → `hour`, 2–31 → `day`, 32–365 → `month`.
 
----
+The most recent bucket is **partial** (it doesn't span a full interval yet); older buckets are complete. `success_rate` is 0–1 and defaults to 1.0 when there are no requests.
 
-### Delete Webhook
-
-**Endpoint**: `DELETE /api/org/{org_id}/webhooks/{webhook_id}`
-
-**Purpose**: Remove webhook registration (stops all packet deliveries to this endpoint).
-
-**Request**:
-```bash
-curl -X DELETE "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/webhooks/webhook-uuid-1" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
-```json
-{
-  "message": "Webhook successfully deleted",
-  "webhook_id": "webhook-uuid-1"
-}
-```
-
----
-
-## Metrics
-
-### API Metrics
+### Get Organization API Metrics
 
 **Endpoint**: `GET /api/org/{org_id}/api_metrics`
 
-**Purpose**: Track API request volumes, success rates, and performance over time.
-
-**Query Parameters**:
-- `days_back` (integer): Number of days to query (1-365, default 7)
-- `interval` (string): Aggregation interval (`hour`, `day`, `month`)
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/api_metrics?days_back=30&interval=day" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
 {
-  "metrics": [
-    {
-      "timestamp": "2024-01-15T00:00:00Z",
-      "total_requests": 15234,
-      "successful_requests": 15102,
-      "failed_requests": 132,
-      "rate_limited_requests": 45,
-      "avg_response_time_ms": 125,
-      "endpoints": {
-        "/devices": 8523,
-        "/packets": 5234,
-        "/webhooks": 1477
-      }
-    }
-  ],
-  "summary": {
-    "total_requests": 456789,
-    "success_rate": 99.1,
-    "avg_response_time_ms": 130
-  }
+  "total_requests": 15234,
+  "success_rate": 0.991,
+  "buckets": [ { "timestamp": "2025-04-25T14:00:00Z", "total_requests": 523, "success_rate": 0.99 } ]
 }
 ```
 
-**Use Cases**:
-- Monitoring API health
-- Identifying rate limit patterns
-- Performance optimization
-- Usage forecasting
+### Get Organization Packet Metrics
 
----
+**Endpoint**: `GET /api/org/{org_id}/packet_metrics` (scope: `read-platform-metrics`, also accepts `filter_tags`)
 
-### Packet Metrics
-
-**Endpoint**: `GET /api/org/{org_id}/packet_metrics`
-
-**Purpose**: Track packet volumes, device activity, and data throughput.
-
-**Query Parameters**:
-- `days_back` (integer): Number of days (1-365, default 7)
-- `interval` (string): Aggregation (`hour`, `day`, `month`)
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/packet_metrics?days_back=7&interval=hour" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
-{
-  "metrics": [
-    {
-      "timestamp": "2024-01-15T10:00:00Z",
-      "packet_count": 1523,
-      "unique_devices": 87,
-      "total_bytes": 152300,
-      "avg_packets_per_device": 17.5,
-      "platforms": {
-        "LoRaWAN": 1200,
-        "BLE": 323
-      }
-    }
-  ],
-  "summary": {
-    "total_packets": 256789,
-    "total_devices": 127,
-    "total_bytes": 25678900
-  }
-}
+{ "total_packets": 256789, "buckets": [ { "timestamp": "2025-04-25T14:00:00Z", "total_packets": 1523 } ] }
 ```
 
----
-
-### Webhook Metrics
+### Get Organization Webhook Metrics
 
 **Endpoint**: `GET /api/org/{org_id}/webhook_metrics`
 
-**Purpose**: Monitor webhook delivery success rates, failures, and performance.
+Same shape as API metrics (`total_requests`, `success_rate`, `buckets`).
 
-**Query Parameters**:
-- `days_back` (integer): Number of days (1-365, default 7)
-- `interval` (string): Aggregation (`hour`, `day`, `month`)
-- `webhook_id` (string): Filter by specific webhook
+### Get Organization Device Metrics
 
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/webhook_metrics?days_back=7" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
+**Endpoint**: `GET /api/org/{org_id}/device_metrics` (scope: `read-platform-metrics`, also accepts `filter_tags`)
 
-**Response** (200 OK):
 ```json
 {
-  "metrics": [
-    {
-      "webhook_id": "webhook-uuid-1",
-      "webhook_name": "Production Webhook",
-      "timestamp": "2024-01-15T10:00:00Z",
-      "deliveries_attempted": 523,
-      "deliveries_successful": 518,
-      "deliveries_failed": 5,
-      "avg_response_time_ms": 245,
-      "retries": 15
-    }
+  "buckets": [
+    { "timestamp": "2025-04-25T00:00:00Z", "registered_devices": 127, "active_devices": 119, "never_active_devices": 8 }
   ],
-  "summary": {
-    "total_deliveries": 15234,
-    "success_rate": 99.7,
-    "avg_response_time_ms": 250
-  }
+  "total_active_devices": 119,
+  "total_registered_devices": 127,
+  "total_never_active_devices": 8
 }
 ```
 
-**Alerting Recommendations**:
-- Success rate < 95%: Investigate endpoint health
-- Avg response time > 5000ms: Performance issues
-- Retry count increasing: Temporary failures
-
----
-
-### Device Metrics
-
-**Endpoint**: `GET /api/org/{org_id}/device_metrics`
-
-**Purpose**: Track device registration, activity, and fleet health over time.
-
-**Query Parameters**:
-- `days_back` (integer): Number of days (1-365, default 7)
-- `interval` (string): Aggregation (`day`, `month`)
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/device_metrics?days_back=30&interval=day" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
-```json
-{
-  "metrics": [
-    {
-      "timestamp": "2024-01-15T00:00:00Z",
-      "total_devices": 127,
-      "active_devices": 119,
-      "inactive_devices": 8,
-      "new_registrations": 3
-    }
-  ],
-  "summary": {
-    "current_total": 127,
-    "current_active": 119,
-    "activity_rate": 93.7
-  }
-}
-```
-
-**Active Device Definition**: Device that sent at least one packet in the time period.
-
----
+Active = transmitted at least one packet in the interval. Never active = registered, awaiting first transmission. Except at `hour` interval, the partial (most recent) bucket returns empty values.
 
 ## Organization Management
 
-### Get Organization
+### Retrieve / Update Organization Metadata
 
-**Endpoint**: `GET /api/org/{org_id}`
+**Endpoints**: `GET /api/org/{org_id}` (scope `read-organization-metadata`), `PATCH /api/org/{org_id}` (scope `write-organization-metadata`)
 
-**Purpose**: Retrieve organization details, settings, and configuration.
+Organization object:
 
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
 {
-  "organization": {
-    "id": "7db20441-a04c-49ba-8089-1197b3a66a4b",
-    "name": "Acme IoT Solutions",
-    "address": {
-      "street": "123 Main St",
-      "city": "San Francisco",
-      "state": "CA",
-      "postal_code": "94105",
-      "country": "USA"
-    },
-    "contact": {
-      "email": "[email protected]",
-      "phone": "+1-555-0100"
-    },
-    "timezone": "America/Los_Angeles",
-    "created_at": "2023-06-01T00:00:00Z",
-    "plan": "enterprise"
-  }
+  "org_id": "7db20441-...",
+  "name": "Acme IoT Solutions",
+  "contact_info": { "phoneNumber": "+15550100", "email": "ops@acme.com" },
+  "address": { "street_address": "123 Main St", "city": "San Francisco", "state": "CA", "country": 840 },
+  "timezone": "America/Los_Angeles"
 }
 ```
 
----
-
-### Update Organization
-
-**Endpoint**: `PATCH /api/org/{org_id}`
-
-**Purpose**: Update organization name, address, contact info, or timezone.
-
-**Request**:
-```bash
-curl -X PATCH "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Acme IoT Solutions Inc.",
-    "timezone": "America/New_York"
-  }'
-```
-
-**Request Body** (all fields optional):
-```json
-{
-  "name": "string",
-  "address": {
-    "street": "string",
-    "city": "string",
-    "state": "string",
-    "postal_code": "string",
-    "country": "string"
-  },
-  "contact": {
-    "email": "string",
-    "phone": "string"
-  },
-  "timezone": "string"
-}
-```
-
-**Response** (200 OK):
-```json
-{
-  "organization": { /* updated organization object */ }
-}
-```
-
----
+Note `country` is a numeric ISO-3166 code, and `timezone` an IANA string. PATCH uses `set_` fields (at least one required): `set_name`, `set_address`, `set_contact_info`, `set_timezone`.
 
 ## User Management
 
-### List Users
+Roles are `admin` or `member`.
 
-**Endpoint**: `GET /api/org/{org_id}/users`
+### List Organization Users
 
-**Purpose**: List all users in your organization with roles and status.
+**Endpoint**: `GET /api/org/{org_id}/users` (scope: `read-users`)
 
-**Query Parameters**:
-- `page` (integer): Page number (default 1)
-- `per_page` (integer): Results per page (default 50, max 100)
+Params: `page_number` (default 0), `page_size` (5–100, default 10). Returns `{ "users": [ ... ] }`:
 
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/users?per_page=50" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
 {
-  "users": [
-    {
-      "user_id": "user-uuid-1",
-      "email": "[email protected]",
-      "name": "John Doe",
-      "role": "admin",
-      "status": "active",
-      "last_login_at": "2024-01-20T14:22:00Z",
-      "created_at": "2023-06-01T00:00:00Z"
-    }
-  ],
-  "total_count": 12,
-  "page": 1,
-  "per_page": 50
+  "user_id": "u_...",
+  "email": "jane@acme.com",
+  "email_confirmed": true,
+  "first_name": "Jane",
+  "last_name": "Doe",
+  "created_at": 1704067200,
+  "last_active_at": 1704153600,
+  "role": "admin"
 }
 ```
 
-**Roles**:
-- `admin`: Full access to organization
-- `member`: Limited access (no billing, user management)
+### Add User to Organization
 
----
+**Endpoint**: `POST /api/org/{org_id}/users` (scope: `write-users`)
 
-### Add User
-
-**Endpoint**: `POST /api/org/{org_id}/users`
-
-**Purpose**: Add an existing Hubble user directly to your organization (user must have Hubble account).
-
-**Request**:
-```bash
-curl -X POST "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/users" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "[email protected]",
-    "role": "member"
-  }'
-```
-
-**Response** (201 Created):
 ```json
-{
-  "user": {
-    "user_id": "user-uuid-2",
-    "email": "[email protected]",
-    "role": "member",
-    "status": "active",
-    "added_at": "2024-01-21T09:15:00Z"
-  }
-}
+{ "email": "newuser@example.com", "role": "member" }
 ```
 
-**Error Responses**:
-- `404 Not Found`: No Hubble account with this email (use Invitations instead)
-- `409 Conflict`: User already in organization
+Adds directly, no invitation created. The user must already have a Hubble account; otherwise use Invitations.
 
----
+### Update User in Organization
 
-### Update User
+**Endpoint**: `PATCH /api/org/{org_id}/users/{user_id}` (scope: `write-users`)
 
-**Endpoint**: `PATCH /api/org/{org_id}/users/{user_id}`
-
-**Purpose**: Update user role or name.
-
-**Request**:
-```bash
-curl -X PATCH "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/users/user-uuid-2" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{"role": "admin"}'
-```
-
-**Response** (200 OK):
 ```json
-{
-  "user": {
-    "user_id": "user-uuid-2",
-    "email": "[email protected]",
-    "role": "admin",
-    "updated_at": "2024-01-21T09:15:00Z"
-  }
-}
+{ "set_first_name": "John", "set_last_name": "Doe", "set_role": "admin" }
 ```
 
----
+### Delete User from Organization
 
-### Remove User
+**Endpoint**: `DELETE /api/org/{org_id}/users/{user_id}` (scope: `write-users`)
 
-**Endpoint**: `DELETE /api/org/{org_id}/users/{user_id}`
-
-**Purpose**: Remove user from organization (revokes all access).
-
-**Request**:
-```bash
-curl -X DELETE "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/users/user-uuid-2" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
-```json
-{
-  "message": "User successfully removed",
-  "user_id": "user-uuid-2"
-}
-```
-
----
+Removes the user's membership. Response: `200` empty object.
 
 ## Invitation Management
 
-### List Invitations
+### List Pending Invites
 
-**Endpoint**: `GET /api/org/{org_id}/invitations`
+**Endpoint**: `GET /api/org/{org_id}/invitations` (scope: `read-invitations`)
 
-**Purpose**: List pending invitations (not yet accepted).
+Params: `page_number`, `page_size`. Response:
 
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/invitations" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
 {
-  "invitations": [
-    {
-      "invitation_id": "invite-uuid-1",
-      "email": "[email protected]",
-      "role": "member",
-      "status": "pending",
-      "invited_by": "user-uuid-1",
-      "created_at": "2024-01-20T10:00:00Z",
-      "expires_at": "2024-01-27T10:00:00Z"
-    }
-  ]
+  "invites": [
+    { "invitee_email": "new@example.com", "inviter_email": "jane@acme.com", "created_at": 1704067200, "expires_at": 1704672000, "role": "member" }
+  ],
+  "total_invites": 1
 }
 ```
 
----
+### Invite User to Organization
 
-### Send Invitation
+**Endpoint**: `POST /api/org/{org_id}/invitations` (scope: `write-invitations`)
 
-**Endpoint**: `POST /api/org/{org_id}/invitations`
-
-**Purpose**: Invite new user to join organization via email.
-
-**Request**:
-```bash
-curl -X POST "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/invitations" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "[email protected]",
-    "role": "member",
-    "message": "Join our IoT platform team!"
-  }'
-```
-
-**Response** (201 Created):
 ```json
-{
-  "invitation": {
-    "invitation_id": "invite-uuid-1",
-    "email": "[email protected]",
-    "role": "member",
-    "status": "pending",
-    "expires_at": "2024-01-27T10:00:00Z"
-  }
-}
+{ "invitee_email": "new@example.com", "role": "member" }
 ```
 
-**Invitation Expiration**: Invitations expire after 7 days.
+### Delete Invitation
 
----
+**Endpoint**: `DELETE /api/org/{org_id}/invitations` (scope: `write-invitations`)
 
-### Revoke Invitation
+Revocation is **by email in the request body**, not by an invitation ID in the path:
 
-**Endpoint**: `DELETE /api/org/{org_id}/invitations/{invitation_id}`
-
-**Purpose**: Cancel pending invitation before acceptance.
-
-**Request**:
-```bash
-curl -X DELETE "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/invitations/invite-uuid-1" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
-{
-  "message": "Invitation successfully revoked",
-  "invitation_id": "invite-uuid-1"
-}
+{ "invitee_email": "new@example.com" }
 ```
-
----
 
 ## Billing
 
-### List Invoices
+### Get Recent Invoices
 
-**Endpoint**: `GET /api/org/{org_id}/billing/invoices`
+**Endpoint**: `GET /api/org/{org_id}/billing/invoices` (scope: `read-billing-invoices`)
 
-**Purpose**: Retrieve billing invoices for your organization.
-
-**Query Parameters**:
-- `limit` (integer): Max invoices to return (default 12)
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/billing/invoices" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
 {
   "invoices": [
     {
-      "invoice_id": "inv-uuid-1",
-      "invoice_number": "INV-2024-001",
-      "period_start": "2024-01-01T00:00:00Z",
-      "period_end": "2024-01-31T23:59:59Z",
-      "amount_due": 1250.00,
-      "currency": "USD",
-      "status": "paid",
-      "due_date": "2024-02-15T00:00:00Z",
-      "paid_at": "2024-02-10T14:30:00Z"
+      "invoice_id": "in_...",
+      "invoice_number": "ACME-0042",
+      "issue_timestamp": 1704067200.0,
+      "due_timestamp": 1706745600.0,
+      "status": "PENDING",
+      "total_balance": 1250.0,
+      "remaining_balance": 1250.0
     }
   ]
 }
 ```
 
----
+`status`: `DRAFT` → `PENDING` (ready to pay) → `COMPLETED` (paid).
 
-### Download Invoice PDF
+### Get Invoice PDF
 
-**Endpoint**: `GET /api/org/{org_id}/billing/invoices/{invoice_id}/pdf`
+**Endpoint**: `GET /api/org/{org_id}/billing/invoices/{invoice_id}/pdf` (scope: `read-billing-invoices`)
 
-**Purpose**: Download PDF version of invoice.
+Returns binary `application/pdf`.
 
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/billing/invoices/inv-uuid-1/pdf" \
-  -H "Authorization: Bearer eyJhbGc..." \
-  --output invoice-2024-001.pdf
-```
+### Get Billing Usage
 
-**Response**: Binary PDF data with `Content-Type: application/pdf` header.
+**Endpoint**: `GET /api/org/{org_id}/billing/usage` (scope: `read-billing-usage`)
 
----
-
-### Get Usage Data
-
-**Endpoint**: `GET /api/org/{org_id}/billing/usage`
-
-**Purpose**: Track daily and monthly active device usage for billing.
-
-**Query Parameters**:
-- `start_date` (YYYY-MM-DD): Start of date range
-- `end_date` (YYYY-MM-DD): End of date range
-
-**Request**:
-```bash
-curl -X GET "https://api.hubble.com/api/org/7db20441-a04c-49ba-8089-1197b3a66a4b/billing/usage?start_date=2024-01-01&end_date=2024-01-31" \
-  -H "Authorization: Bearer eyJhbGc..."
-```
-
-**Response** (200 OK):
 ```json
 {
   "usage": [
-    {
-      "date": "2024-01-15",
-      "active_devices": 119,
-      "total_packets": 15234,
-      "billable_devices": 119
-    }
-  ],
-  "summary": {
-    "period_start": "2024-01-01",
-    "period_end": "2024-01-31",
-    "avg_daily_active_devices": 117.5,
-    "max_active_devices": 127,
-    "total_packets": 456789
-  }
+    { "usage_timestamp": "2025-04-25T00:00:00Z", "usage_type": "Daily Active Devices", "usage_value": 119 }
+  ]
 }
 ```
 
-**Billing Note**: Active device = device that sent at least one packet in the billing period.
+`usage_type` is `Daily Active Devices` or `Monthly Active Devices`.
 
----
+### List Active Devices for the Current Billing Period
 
-## Common Patterns & Best Practices
+**Endpoint**: `GET /api/org/{org_id}/billing/active-devices` (scope: `read-billing-usage`)
 
-### Pagination with Continuation Tokens
+A device is active if its most recent packet falls in the current Stripe billing period. Params: `limit`, `network_type` (`terrestrial` | `satellite`; satellite requires satellite access), `Continuation-Token` header pagination.
 
-Many endpoints use continuation tokens for efficient streaming:
-
-```python
-def fetch_all_pages(url, headers):
-    results = []
-    continuation_token = None
-
-    while True:
-        if continuation_token:
-            headers["Continuation-Token"] = continuation_token
-
-        response = requests.get(url, headers=headers)
-        data = response.json()
-        results.extend(data.get("items", []))
-
-        continuation_token = response.headers.get("Continuation-Token")
-        if not continuation_token:
-            break
-
-    return results
-```
-
-### Error Handling Template
-
-```python
-def make_hubble_request(method, endpoint, **kwargs):
-    url = f"https://api.hubble.com{endpoint}"
-    headers = {
-        "Authorization": f"Bearer {API_TOKEN}",
-        **kwargs.get("headers", {})
-    }
-
-    response = requests.request(method, url, headers=headers, **kwargs)
-
-    if response.status_code == 401:
-        raise AuthenticationError("Invalid API token")
-    elif response.status_code == 403:
-        raise PermissionError("Insufficient scopes")
-    elif response.status_code == 429:
-        retry_after = int(response.headers.get("Retry-After", 60))
-        raise RateLimitError(f"Rate limited. Retry after {retry_after}s")
-    elif response.status_code >= 500:
-        raise ServerError("Hubble API server error")
-
-    response.raise_for_status()
-    return response.json()
-```
-
-### Base64 Encoding Helper
-
-```python
-import base64
-
-def encode_device_key(binary_key: bytes) -> str:
-    """Convert binary device key to Base64 string for API"""
-    return base64.b64encode(binary_key).decode('utf-8')
-
-def decode_packet_payload(b64_payload: str) -> bytes:
-    """Decode Base64 packet payload to binary"""
-    return base64.b64decode(b64_payload)
-```
-
----
-
-## Rate Limiting Reference
-
-| Limit Type | Value | Scope |
-|------------|-------|-------|
-| Per-endpoint | 3 req/sec | Individual endpoint |
-| Organization-wide | 15 req/sec | All endpoints combined |
-| Burst allowance | 10 requests | Short bursts before limiting |
-
-**Headers on Every Response**:
-```
-X-RateLimit-Limit: 3
-X-RateLimit-Remaining: 2
-X-RateLimit-Reset: 1640000000
-```
-
-**429 Response**:
 ```json
 {
-  "error": "Rate limit exceeded",
-  "retry_after": 60
+  "devices": [
+    { "device_id": "6ea53e36-...", "name": "sensor-001", "network_type": "terrestrial", "last_active": 1704153600.5 }
+  ],
+  "period_start": "2025-04-01T00:00:00Z",
+  "period_end": "2025-05-01T00:00:00Z"
 }
 ```
 
----
+### Get Current Subscription / Plan
 
-## HTTP Status Code Reference
+**Endpoint**: `GET /api/org/{org_id}/billing/subscription` (scope: `read-billing-invoices`)
 
-| Status | Meaning | Common Causes |
-|--------|---------|---------------|
-| 200 | OK | Successful request |
-| 201 | Created | Resource successfully created |
-| 400 | Bad Request | Invalid JSON, missing fields, bad format |
-| 401 | Unauthorized | Missing/invalid/expired token |
-| 403 | Forbidden | Insufficient scopes |
-| 404 | Not Found | Resource doesn't exist |
-| 409 | Conflict | Duplicate resource (e.g., device already exists) |
-| 429 | Too Many Requests | Rate limit exceeded |
-| 500 | Internal Server Error | Server-side error (retry with backoff) |
-| 503 | Service Unavailable | Temporary outage (retry with backoff) |
+Plan tiers: `GROWTH`, `SCALE`, `ENTERPRISE`, `SANDBOX`. Careful with timestamps here: they're Hubble unix-**microsecond** integers, unlike the second-precision timestamps elsewhere.
 
----
+### List Saved Card Payment Methods
+
+**Endpoint**: `GET /api/org/{org_id}/billing/payment-method` (scope: `read-billing-invoices`)
+
+Returns `{ "payment_methods": [ { "id": "pm_...", "type": "card", "brand": "visa", "last4": "4242", ... } ], "default_payment_method_id": "pm_..." }`. The default may be empty even when cards exist.
+
+## Errors
+
+Error responses share one shape:
+
+```json
+{ "code": 400, "description": "human-readable detail", "name": "Bad Request" }
+```
+
+`name` is one of: `Bad Request`, `Unauthorized`, `Not Found`, `Too Many Requests`, `Internal Server Error`. Descriptions are diagnostic and can change; don't program against them.
+
+| Status | Meaning | Action |
+|--------|---------|--------|
+| 200 | Success | — |
+| 400 | Bad request | Check body shape and parameter formats |
+| 401 | Unauthorized | Verify `Bearer` prefix, key validity, expiration |
+| 403 | Forbidden | Key lacks the required scope, or feature not enabled for org |
+| 404 | Not found | Validate IDs |
+| 429 | Rate limited | Honor `Retry-After` (max 300 s), back off |
+| 5xx | Server error | Retry with backoff; batch device operations are idempotent and safe to retry whole |
+
+## Common Patterns
+
+### Continuation-token pagination
+
+The termination rule differs by mode. For a **bounded query** (`end` set), an absent or empty token means the range is fully consumed. For an **open stream** (`end` omitted), an empty token means "caught up, nothing new yet": keep your last non-empty token, wait `Retry-After`, and poll again. Breaking on empty in an open stream silently stops live ingestion.
+
+```python
+def fetch_bounded(url, headers, params):
+    """Bounded query: params include 'end'. Terminates when the range is consumed."""
+    token = None
+    while True:
+        h = dict(headers)
+        if token:
+            h["Continuation-Token"] = token   # query params are ignored once a token is set
+        resp = requests.get(url, headers=h, params=None if token else params)
+        yield from resp.json().get("packets", [])
+        token = resp.headers.get("Continuation-Token")
+        if not token:          # bounded mode only: absent/empty means done
+            return
+
+def tail_stream(url, headers, params, on_packets):
+    """Open stream: params omit 'end'. Never terminates; polls when caught up."""
+    token = None
+    while True:
+        h = dict(headers)
+        if token:
+            h["Continuation-Token"] = token
+        resp = requests.get(url, headers=h, params=None if token else params)
+        wait = int(resp.headers.get("Retry-After", 3))
+        if resp.status_code == 429:
+            time.sleep(wait)
+            continue
+        on_packets(resp.json().get("packets", []))
+        new_token = resp.headers.get("Continuation-Token")
+        if new_token:
+            token = new_token   # keep the LAST non-empty token; empty = caught up
+        else:
+            time.sleep(wait)    # caught up: pause, then re-poll with the same token
+```
+
+### Base64 payloads
+
+Packet payloads and device keys cross JSON as Base64. Decode with `base64.b64decode(payload)` / `Buffer.from(payload, 'base64')`.
 
 ## Further Reading
 
-- **[../SKILL.md](../SKILL.md)**: Quick reference and overview
-- **[workflows.md](./workflows.md)**: Step-by-step implementation guides
-- **[examples.md](./examples.md)**: Complete, runnable code examples
-- **[troubleshooting.md](./troubleshooting.md)**: Common errors and solutions
-- **OpenAPI Spec**: [../resources/hubble-openapi.yaml](../resources/hubble-openapi.yaml)
+- **[../SKILL.md](../SKILL.md)**: quick reference and overview
+- **[workflows.md](./workflows.md)**: step-by-step implementation guides
+- **[examples.md](./examples.md)**: runnable code examples
+- **[troubleshooting.md](./troubleshooting.md)**: common errors and fixes
+- **[../resources/hubble-openapi.yaml](../resources/hubble-openapi.yaml)**: the OpenAPI spec this reference is generated from
