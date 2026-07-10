@@ -23,6 +23,11 @@
       "name": "hubble-gateway-sdk",
       "source": "./hubble-gateway-sdk-skill",
       "description": "Claude Skill for Hubble BLE gateways on Linux: ready-to-run gateway service for Raspberry Pi and the Python SDK for custom gateways"
+    },
+    {
+      "name": "hubble-agents",
+      "source": "./hubble-agents",
+      "description": "Claude Code agents for Hubble Network: a firmware engineer for flashing devices and standing up gateways, and an API engineer for platform onboarding and data via the Cloud API"
     }
   ]
 }

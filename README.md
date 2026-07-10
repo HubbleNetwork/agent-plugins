@@ -56,6 +56,16 @@ Claude Skill for deploying Hubble BLE gateways on Linux and Raspberry Pi.
 
 [View Plugin Documentation →](./hubble-gateway-sdk-skill/README.md)
 
+### hubble-agents
+
+Two Claude Code agents that put the skills above to work.
+
+**Agents:**
+- `hubble-firmware-engineer`: flashes devices with the Device SDK and gets them beaconing, or stands up gateways (Pi/Linux service, mobile SDK) that scan for beacons
+- `hubble-api-engineer`: platform onboarding and data in/out via the Cloud API (keys, registration, webhooks, packet streaming)
+
+[View Plugin Documentation →](./hubble-agents/README.md)
+
 ## Installation
 
 ### Option 1: Add the Marketplace (Recommended)
