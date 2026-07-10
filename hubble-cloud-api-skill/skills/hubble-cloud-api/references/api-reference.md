@@ -676,8 +676,11 @@ Error responses share one shape:
 
 ### Continuation-token pagination
 
+The termination rule differs by mode. For a **bounded query** (`end` set), an absent or empty token means the range is fully consumed. For an **open stream** (`end` omitted), an empty token means "caught up, nothing new yet": keep your last non-empty token, wait `Retry-After`, and poll again. Breaking on empty in an open stream silently stops live ingestion.
+
 ```python
-def stream(url, headers, params):
+def fetch_bounded(url, headers, params):
+    """Bounded query: params include 'end'. Terminates when the range is consumed."""
     token = None
     while True:
         h = dict(headers)
@@ -686,9 +689,27 @@ def stream(url, headers, params):
         resp = requests.get(url, headers=h, params=None if token else params)
         yield from resp.json().get("packets", [])
         token = resp.headers.get("Continuation-Token")
-        if not token:          # absent or empty string: caught up
-            break
-        # For open streams, also honor Retry-After before polling again
+        if not token:          # bounded mode only: absent/empty means done
+            return
+
+def tail_stream(url, headers, params, on_packets):
+    """Open stream: params omit 'end'. Never terminates; polls when caught up."""
+    token = None
+    while True:
+        h = dict(headers)
+        if token:
+            h["Continuation-Token"] = token
+        resp = requests.get(url, headers=h, params=None if token else params)
+        wait = int(resp.headers.get("Retry-After", 3))
+        if resp.status_code == 429:
+            time.sleep(wait)
+            continue
+        on_packets(resp.json().get("packets", []))
+        new_token = resp.headers.get("Continuation-Token")
+        if new_token:
+            token = new_token   # keep the LAST non-empty token; empty = caught up
+        else:
+            time.sleep(wait)    # caught up: pause, then re-poll with the same token
 ```
 
 ### Base64 payloads

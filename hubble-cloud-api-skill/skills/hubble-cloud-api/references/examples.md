@@ -367,20 +367,24 @@ API_TOKEN = os.getenv('HUBBLE_API_TOKEN')
 ORG_ID = os.getenv('HUBBLE_ORG_ID')
 
 def stream_packets(start, end=None, device_id=None, callback=None):
-    """Stream packets between unix-second timestamps.
+    """Fetch all packets in a BOUNDED range of unix-second timestamps.
 
     start defaults server-side to 7 days ago if None.
-    Omit end to leave the stream open (see Example 6 for polling).
+    end defaults to now, which keeps this a bounded fetch: it terminates
+    when the range is consumed. For an OPEN live stream (no end), don't
+    use this function; an empty Continuation-Token there means "caught
+    up, poll again", not "done". See Example 6 (PacketMonitor).
     Granular packet data is available up to 30 days back.
     """
     url = f"https://api.hubble.com/api/org/{ORG_ID}/packets"
     headers = {"Authorization": f"Bearer {API_TOKEN}"}
 
-    params = {}
+    if end is None:
+        end = int(time.time())
+
+    params = {'end': int(end)}
     if start is not None:
         params['start'] = int(start)
-    if end is not None:
-        params['end'] = int(end)
     if device_id:
         # Troubleshooting only; not for high-volume retrieval
         params['device_id'] = device_id
@@ -413,8 +417,8 @@ def stream_packets(start, end=None, device_id=None, callback=None):
 
         print(f"  Page {page_count}: {len(packets)} packets (total: {total_packets})")
 
-        # Check for more pages. An absent or empty token means the
-        # bounded range is fully consumed.
+        # Bounded range: an absent or empty token means fully consumed.
+        # (Only valid because this function always sets 'end'.)
         continuation_token = response.headers.get('Continuation-Token')
         if not continuation_token:
             print(f"\n✓ Streaming complete: {total_packets} packets")
@@ -595,6 +599,9 @@ class PacketMonitor:
         self.org_id = org_id
         self.api_token = api_token
         self.token = None
+        # Fixed once so a caught-up first poll can't advance the window
+        # and skip packets that arrive between polls.
+        self.start_ts = int(time.time())
         self.total_seen = 0
 
     def extract_packet_info(self, packet):
@@ -623,8 +630,8 @@ class PacketMonitor:
         if self.token:
             headers['Continuation-Token'] = self.token
         else:
-            # Initial request: open stream from now (omit end)
-            params = {"start": int(time.time())}
+            # Initial request: open stream (omit end) from a fixed start
+            params = {"start": self.start_ts}
 
         response = requests.get(url, headers=headers, params=params)
         retry_after = int(response.headers.get('Retry-After', 3))

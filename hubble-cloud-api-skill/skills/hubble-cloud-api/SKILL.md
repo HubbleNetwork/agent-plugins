@@ -157,9 +157,9 @@ Large-dataset endpoints (`/packets`, `/devices`, `/billing/active-devices`) use 
 
 1. Issue the initial request with query parameters.
 2. Read up to 1,000 items from the response.
-3. Read the `Continuation-Token` response header. If absent, you're done.
+3. Read the `Continuation-Token` response header. On a bounded query (`end` set, or a non-packets list endpoint), an absent or empty token means you're done.
 4. If present, reissue with `Continuation-Token: <value>` set in request headers. Once a token is supplied, other query params are ignored; the token carries the query state.
-5. On `/packets` with an open stream, an empty-string token means "no new packets yet": keep the last non-empty token, honor `Retry-After`, and poll again.
+5. On `/packets` with an open stream (`end` omitted), an empty token does NOT mean done. It means "no new packets yet": keep the last non-empty token, honor `Retry-After`, and poll again with that same token. Breaking on empty here silently stops live ingestion.
 
 For a complete streaming loop implementation, see `references/examples.md`.
 
