@@ -21,59 +21,28 @@ Complete workflow for registering new IoT devices with Hubble Network before dep
 ### Prerequisites
 
 - Active Hubble organization account
-- API key with `devices:write` scope
+- API key with `write-devices` scope (plus `read-devices` and `read-packets` for verification)
 - Device hardware with Bluetooth capability
-- Device EUI (unique identifier for the hardware)
 
-### Step 1: Generate Device Credentials
+### Step 1: Choose the Encryption Config
 
-Each device needs unique encryption keys for secure communication.
+Hubble generates device credentials server-side at registration; you don't create or upload keys. What you decide up front:
 
-**Python Implementation**:
-```python
-import os
-import base64
-
-def generate_device_credentials(device_name):
-    """Generate unique credentials for a new device"""
-    # Generate unique device EUI (16 hex characters)
-    # In production, use actual hardware EUI
-    device_eui = os.urandom(8).hex().upper()
-
-    # Generate 32-byte encryption key
-    device_key_binary = os.urandom(32)
-
-    # Base64-encode for API transmission
-    device_key_b64 = base64.b64encode(device_key_binary).decode('utf-8')
-
-    return {
-        'name': device_name,
-        'dev_eui': device_eui,
-        'device_key': device_key_b64,
-        'device_key_binary': device_key_binary  # Store securely for firmware
-    }
-
-# Example usage
-credentials = generate_device_credentials("Temperature Sensor #001")
-print(f"Device EUI: {credentials['dev_eui']}")
-print(f"Device Key (Base64): {credentials['device_key']}")
-```
-
-**Important**:
-- Store the **binary** device key securely (needed for firmware flashing)
-- Never commit device keys to version control
-- Use a secure key management system for production
+- `encryption`: `AES-256-CTR` (32-byte key), `AES-128-CTR` (16-byte key), `AES-128-EAX` (16-byte key, IN100 protocol), or `NONE`. Match your firmware's encryption library.
+- `eid_rotation.counter_source`: `UNIX_TIME` (default; the device needs accurate epoch time, e.g. an RTC) or `DEVICE_UPTIME` (timeless encryption, no clock required). **This must match what the firmware is built with.**
+- For `AES-128-EAX` only: `eid_rotation.period_exponent` (10 to 15, default 15).
 
 ### Step 2: Register Device via API
 
-Send device registration request to Hubble Platform.
+Send the registration request. The response contains the generated device ID and key.
 
 **Python Implementation**:
 ```python
 import requests
 
-def register_device(api_token, org_id, credentials, tags=None):
-    """Register a new device with Hubble Network"""
+def register_devices(api_token, org_id, encryption="AES-256-CTR",
+                     names=None, tags=None, eid_rotation=None):
+    """Register one or more devices with Hubble Network"""
     url = f"https://api.hubble.com/api/v2/org/{org_id}/devices"
 
     headers = {
@@ -82,36 +51,41 @@ def register_device(api_token, org_id, credentials, tags=None):
     }
 
     payload = {
-        "name": credentials['name'],
-        "dev_eui": credentials['dev_eui'],
-        "device_key": credentials['device_key']
+        "n_devices": len(names) if names else 1,
+        "encryption": encryption
     }
-
-    # Add custom tags if provided
+    if names:
+        payload["names"] = names          # length must equal n_devices
     if tags:
-        payload["tags"] = tags
+        payload["tags"] = tags            # array of tag maps, one per device
+    if eid_rotation:
+        payload["eid_rotation"] = eid_rotation
 
     response = requests.post(url, json=payload, headers=headers)
 
-    if response.status_code == 201:
-        device = response.json()['device']
-        print(f"✓ Device registered successfully: {device['id']}")
-        return device
+    if response.status_code == 200:
+        devices = response.json()["devices"]
+        for d in devices:
+            print(f"✓ Registered {d['name'] or d['device_id']}")
+            print(f"  Device ID: {d['device_id']}")
+            print(f"  Key (Base64): {d['key']}")
+        return devices
     else:
         print(f"✗ Registration failed: {response.status_code}")
         print(f"  Error: {response.text}")
         return None
 
-# Example usage
-device = register_device(
+# Example usage: a timeless device (no RTC)
+devices = register_devices(
     api_token="your-api-token",
     org_id="7db20441-a04c-49ba-8089-1197b3a66a4b",
-    credentials=credentials,
-    tags={
+    encryption="AES-128-CTR",
+    names=["Temperature Sensor #001"],
+    tags=[{
         "location": "warehouse-a",
-        "sensor_type": "temperature",
-        "deployment": "phase-1"
-    }
+        "sensor_type": "temperature"
+    }],
+    eid_rotation={"counter_source": "DEVICE_UPTIME"}
 )
 ```
 
@@ -121,153 +95,132 @@ curl -X POST "https://api.hubble.com/api/v2/org/YOUR_ORG_ID/devices" \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "Temperature Sensor #001",
-    "dev_eui": "70B3D54996C4C5A7",
-    "device_key": "YmFzZTY0X2VuY29kZWRfa2V5X2hlcmU=",
-    "tags": {
+    "n_devices": 1,
+    "encryption": "AES-256-CTR",
+    "names": ["Temperature Sensor #001"],
+    "tags": [{
       "location": "warehouse-a",
       "sensor_type": "temperature"
-    }
+    }]
   }'
 ```
 
+Need the key as hex for your firmware tooling? Add `?key_format=hex` to the URL.
+
+**Important**:
+- The `key` in the response is shown once. Hubble doesn't store a recoverable copy.
+- Store it securely (secret manager) and never commit it to version control.
+- The binary key gets baked into the device firmware at build/provisioning time.
+
 ### Step 3: Verify Registration
 
-Confirm device appears in your device list.
+Confirm the device exists by fetching it directly.
 
 **Python Implementation**:
 ```python
-def verify_device_registration(api_token, org_id, device_eui):
+def verify_device_registration(api_token, org_id, device_id):
     """Verify device was registered successfully"""
-    url = f"https://api.hubble.com/api/org/{org_id}/devices"
-
+    url = f"https://api.hubble.com/api/org/{org_id}/devices/{device_id}"
     headers = {"Authorization": f"Bearer {api_token}"}
 
     response = requests.get(url, headers=headers)
 
     if response.status_code == 200:
-        devices = response.json()['devices']
-        matching_device = next(
-            (d for d in devices if d['dev_eui'] == device_eui),
-            None
-        )
-
-        if matching_device:
-            print(f"✓ Device verified in system")
-            print(f"  Device ID: {matching_device['id']}")
-            print(f"  Status: {matching_device['status']}")
-            print(f"  Tags: {matching_device.get('tags', {})}")
-            return True
-        else:
-            print(f"✗ Device not found in system")
-            return False
+        device = response.json()
+        print(f"✓ Device verified in system")
+        print(f"  Device ID: {device['id']}")
+        print(f"  Name: {device['name']}")
+        print(f"  Tags: {device.get('tags', {})}")
+        print(f"  Encryption: {device.get('encryption')}")
+        return True
     else:
-        print(f"✗ Verification failed: {response.status_code}")
+        print(f"✗ Device not found: {response.status_code}")
         return False
 
 # Example usage
-verify_device_registration(api_token, org_id, credentials['dev_eui'])
+verify_device_registration(api_token, org_id, devices[0]["device_id"])
 ```
 
 ### Step 4: Flash Firmware
 
-Program device with credentials using Hubble Device SDK.
+Program the device with the key from Step 2 using the Hubble Device SDK (https://github.com/HubbleNetwork/hubble-device-sdk).
 
-**Conceptual Steps** (refer to Hubble Device SDK documentation):
-1. Connect to device via programming interface
-2. Load Hubble firmware
-3. Write device EUI and encryption key to device memory
-4. Set network configuration (region, frequency plan)
-5. Verify firmware and credentials
-6. Test connectivity with test packet
+**Conceptual steps** (see the Device SDK docs for your platform: Zephyr, FreeRTOS, ESP-IDF):
+1. Decode the Base64 key to its binary form (or register with `key_format=hex`).
+2. Provision the key into the firmware build (Kconfig option, build variable, or provisioning step).
+3. Build firmware with the matching encryption mode: `DEVICE_UPTIME` firmware needs a `DEVICE_UPTIME` registration.
+4. Flash and power on. The device starts broadcasting encrypted advertisements on service UUID `0xFCA6`.
 
-**Example pseudo-code**:
-```python
-# Using Hubble Device SDK (pseudo-code)
-from hubble_device_sdk import DeviceProgrammer
+For local verification before involving the cloud, the [pyhubblenetwork](https://github.com/HubbleNetwork/pyhubblenetwork) CLI can scan and decrypt advertisements with the device key:
 
-programmer = DeviceProgrammer()
-programmer.connect(port="/dev/ttyUSB0")
-programmer.flash_firmware("hubble_firmware_v2.3.bin")
-programmer.write_credentials(
-    dev_eui=credentials['dev_eui'],
-    device_key=credentials['device_key_binary']
-)
-programmer.set_region("US915")
-programmer.verify()
-programmer.disconnect()
+```bash
+pip install pyhubblenetwork
+hubblenetwork ble scan --key "BASE64_KEY" --counter-mode DEVICE_UPTIME
 ```
 
 ### Step 5: Test Connectivity
 
-Send test packet and verify receipt.
+Wait for the device's first packet to reach the cloud. The cheapest check is the device's `most_recent_packet` field.
 
-**Device-side** (using Hubble SDK):
-```python
-# Device sends test packet
-device.send_packet(b"Hello Hubble")
-```
-
-**Server-side verification**:
 ```python
 import time
 
 def wait_for_first_packet(api_token, org_id, device_id, timeout=300):
     """Wait for device's first packet (up to 5 minutes)"""
-    url = f"https://api.hubble.com/api/org/{org_id}/packets"
+    url = f"https://api.hubble.com/api/org/{org_id}/devices/{device_id}"
     headers = {"Authorization": f"Bearer {api_token}"}
-    params = {"device_id": device_id, "limit": 1}
 
-    start_time = time.time()
-    while time.time() - start_time < timeout:
-        response = requests.get(url, headers=headers, params=params)
+    start = time.time()
+    while time.time() - start < timeout:
+        response = requests.get(url, headers=headers)
         if response.status_code == 200:
-            packets = response.json().get('packets', [])
-            if packets:
-                print(f"✓ First packet received!")
-                print(f"  Payload: {packets[0]['payload']}")
-                print(f"  RSSI: {packets[0].get('rssi')}")
+            recent = response.json().get("most_recent_packet") or {}
+            hit = recent.get("terrestrial") or recent.get("satellite")
+            if hit:
+                print(f"✓ First packet received at {hit['timestamp']}")
                 return True
 
-        time.sleep(10)  # Check every 10 seconds
+        time.sleep(10)  # most_recent_packet refreshes periodically
 
     print(f"✗ No packet received within {timeout}s")
     return False
 ```
 
+To inspect actual payloads, query the packets endpoint filtered to the device (troubleshooting use only):
+
+```python
+def fetch_device_packets(api_token, org_id, device_id, since_seconds=3600):
+    url = f"https://api.hubble.com/api/org/{org_id}/packets"
+    headers = {"Authorization": f"Bearer {api_token}"}
+    params = {
+        "device_id": device_id,
+        "start": int(time.time()) - since_seconds   # UTC seconds, integer
+    }
+    response = requests.get(url, headers=headers, params=params)
+    response.raise_for_status()
+    return response.json().get("packets", [])
+
+for p in fetch_device_packets(api_token, org_id, devices[0]["device_id"]):
+    print(p["device"]["payload"], p["network_type"])
+```
+
 ### Error Handling
 
-**400 Bad Request - Invalid device key format**:
+**400 Bad Request, array length mismatch**:
 ```python
-# Problem: Device key not Base64-encoded
-device_key = b'raw_binary_key'  # ❌ Wrong
-
-# Solution: Base64-encode first
-device_key = base64.b64encode(b'raw_binary_key').decode('utf-8')  # ✓ Correct
+# names/tags/install_locations must match n_devices
+payload = {"n_devices": 2, "encryption": "AES-256-CTR", "names": ["only-one"]}   # ❌
+payload = {"n_devices": 2, "encryption": "AES-256-CTR", "names": ["a", "b"]}     # ✓
 ```
 
-**409 Conflict - Device already exists**:
+**400 Bad Request, missing encryption**:
 ```python
-def register_or_update_device(api_token, org_id, credentials):
-    """Register device, or update if already exists"""
-    # Try registration first
-    device = register_device(api_token, org_id, credentials)
-
-    if device is None:
-        # Device might already exist, try to find it
-        url = f"https://api.hubble.com/api/org/{org_id}/devices"
-        response = requests.get(url, headers={"Authorization": f"Bearer {api_token}"})
-
-        if response.status_code == 200:
-            devices = response.json()['devices']
-            existing = next((d for d in devices if d['dev_eui'] == credentials['dev_eui']), None)
-
-            if existing:
-                print(f"Device already registered: {existing['id']}")
-                return existing
-
-    return device
+# encryption is the only required field
+payload = {"n_devices": 1}                                   # ❌
+payload = {"n_devices": 1, "encryption": "AES-128-CTR"}      # ✓
 ```
+
+**Firmware/registration mode mismatch** (packets arrive but won't decrypt): the firmware's counter source and the registration's `eid_rotation.counter_source` disagree. Re-register the device with the right mode; it can't be changed in place.
 
 ### Complete Workflow Script
 
@@ -276,59 +229,55 @@ def register_or_update_device(api_token, org_id, credentials):
 """Complete device onboarding workflow"""
 
 import os
-import base64
-import requests
 import time
+import requests
 
 API_TOKEN = os.getenv("HUBBLE_API_TOKEN")
 ORG_ID = os.getenv("HUBBLE_ORG_ID")
 
-def onboard_device(device_name, tags=None):
-    """Complete onboarding workflow for a single device"""
-    print(f"\n=== Onboarding: {device_name} ===\n")
+def onboard_devices(names, tags_per_device, encryption="AES-128-CTR",
+                    counter_source="DEVICE_UPTIME"):
+    """Complete onboarding workflow for a batch of devices"""
+    print(f"\n=== Onboarding {len(names)} device(s) ===\n")
 
-    # Step 1: Generate credentials
-    print("Step 1: Generating credentials...")
-    credentials = generate_device_credentials(device_name)
-    print(f"  Generated EUI: {credentials['dev_eui']}")
-
-    # Step 2: Register device
-    print("\nStep 2: Registering with Hubble Platform...")
-    device = register_device(API_TOKEN, ORG_ID, credentials, tags)
-    if not device:
+    # Step 1+2: Register (Hubble generates IDs and keys)
+    print("Step 1: Registering with Hubble Platform...")
+    devices = register_devices(
+        API_TOKEN, ORG_ID,
+        encryption=encryption,
+        names=names,
+        tags=tags_per_device,
+        eid_rotation={"counter_source": counter_source}
+    )
+    if not devices:
         return False
 
     # Step 3: Verify registration
-    print("\nStep 3: Verifying registration...")
-    if not verify_device_registration(API_TOKEN, ORG_ID, credentials['dev_eui']):
-        return False
+    print("\nStep 2: Verifying registration...")
+    for d in devices:
+        if not verify_device_registration(API_TOKEN, ORG_ID, d["device_id"]):
+            return False
 
     # Step 4: Flash firmware (manual step)
-    print("\nStep 4: Flash firmware to device")
-    print(f"  Device EUI: {credentials['dev_eui']}")
-    print(f"  Device Key: {credentials['device_key_binary'].hex()}")
+    print("\nStep 3: Flash firmware to each device")
+    for d in devices:
+        print(f"  {d['name']}: device_id={d['device_id']} key={d['key']}")
     input("  Press Enter after flashing firmware...")
 
-    # Step 5: Wait for first packet
-    print("\nStep 5: Waiting for first packet...")
-    if wait_for_first_packet(API_TOKEN, ORG_ID, device['id']):
-        print("\n✓ Onboarding complete!")
-        return True
-    else:
-        print("\n✗ Onboarding incomplete (no packets received)")
-        return False
+    # Step 5: Wait for first packets
+    print("\nStep 4: Waiting for first packets...")
+    ok = all(wait_for_first_packet(API_TOKEN, ORG_ID, d["device_id"]) for d in devices)
+    print("\n✓ Onboarding complete!" if ok else "\n✗ Onboarding incomplete")
+    return ok
 
-# Onboard a batch of devices
 if __name__ == "__main__":
-    devices_to_onboard = [
-        ("Temperature Sensor #001", {"location": "warehouse-a", "type": "temp"}),
-        ("Temperature Sensor #002", {"location": "warehouse-a", "type": "temp"}),
-        ("Humidity Sensor #001", {"location": "warehouse-a", "type": "humidity"})
-    ]
-
-    for name, tags in devices_to_onboard:
-        onboard_device(name, tags)
-        time.sleep(2)  # Rate limiting
+    onboard_devices(
+        names=["Temperature Sensor #001", "Temperature Sensor #002"],
+        tags_per_device=[
+            {"location": "warehouse-a", "type": "temp"},
+            {"location": "warehouse-a", "type": "temp"},
+        ]
+    )
 ```
 
 ---
@@ -337,77 +286,73 @@ if __name__ == "__main__":
 
 ### Overview
 
-Configure efficient packet retrieval using continuation tokens for large datasets.
+Configure efficient packet retrieval using continuation tokens. The packets endpoint is a stream: packets return in ascending order by detection time, and the token tracks your consumer's position.
 
 ### Prerequisites
 
-- API key with `packets:read` scope
+- API key with `read-packets` scope
 - At least one device sending packets
 - Storage/database for retrieved packets
 
-### Step 1: Initial Packet Query
+Key facts to design around:
+- `start`/`end` are UTC timestamps in **integer seconds** (not ISO strings). `start` defaults to 7 days ago.
+- Omit `end` to keep the stream open and poll for new packets indefinitely.
+- There's no `limit` parameter; pages contain up to 1,000 packets.
+- Granular packet data is retained 30 days.
 
-Retrieve first batch of packets with time range filter.
+### Step 1: Initial Packet Query
 
 **Python Implementation**:
 ```python
 import requests
-from datetime import datetime, timedelta
+import time
 
-def fetch_packet_batch(api_token, org_id, start_time=None, end_time=None, limit=1000):
-    """Fetch a single batch of packets"""
+def fetch_packet_batch(api_token, org_id, start=None, end=None):
+    """Fetch the first page of packets"""
     url = f"https://api.hubble.com/api/org/{org_id}/packets"
-
     headers = {"Authorization": f"Bearer {api_token}"}
 
-    params = {"limit": limit}
-
-    # Default to last 7 days if not specified
-    if start_time:
-        params['start_time'] = start_time.isoformat()
-    if end_time:
-        params['end_time'] = end_time.isoformat()
+    params = {}
+    if start:
+        params["start"] = int(start)   # UTC seconds
+    if end:
+        params["end"] = int(end)
 
     response = requests.get(url, headers=headers, params=params)
     response.raise_for_status()
 
-    data = response.json()
-    continuation_token = response.headers.get('Continuation-Token')
+    packets = response.json().get("packets", [])
+    continuation_token = response.headers.get("Continuation-Token")
+    return packets, continuation_token
 
-    return data['packets'], continuation_token
-
-# Example: Get packets from last 24 hours
-end_time = datetime.utcnow()
-start_time = end_time - timedelta(days=1)
-
+# Example: packets from the last 24 hours up to now
+now = int(time.time())
 packets, token = fetch_packet_batch(
     api_token="your-token",
     org_id="your-org-id",
-    start_time=start_time,
-    end_time=end_time
+    start=now - 86400,
+    end=now
 )
 
 print(f"Retrieved {len(packets)} packets")
-print(f"Continuation token: {token is not None}")
 ```
 
 ### Step 2: Implement Continuation Token Streaming
 
-Iterate through all pages using continuation tokens.
+Iterate through all pages. Once you pass a token, other query params are ignored (the token carries the query state). An **empty-string** token means you're caught up; a missing token means the bounded query is complete.
 
 **Python Implementation**:
 ```python
-def stream_all_packets(api_token, org_id, start_time=None, end_time=None, callback=None):
-    """Stream all packets using continuation tokens"""
+def stream_all_packets(api_token, org_id, start=None, end=None, callback=None):
+    """Stream all packets in a bounded time range using continuation tokens"""
     url = f"https://api.hubble.com/api/org/{org_id}/packets"
-
     headers = {"Authorization": f"Bearer {api_token}"}
 
     params = {}
-    if start_time:
-        params['start_time'] = start_time.isoformat()
-    if end_time:
-        params['end_time'] = end_time.isoformat()
+    if start:
+        params["start"] = int(start)
+    if end:
+        params["end"] = int(end)
 
     total_packets = 0
     page_count = 0
@@ -416,102 +361,102 @@ def stream_all_packets(api_token, org_id, start_time=None, end_time=None, callba
         response = requests.get(url, headers=headers, params=params)
         response.raise_for_status()
 
-        data = response.json()
-        packets = data['packets']
-
-        # Process packets (call callback if provided)
-        if callback:
+        packets = response.json().get("packets", [])
+        if callback and packets:
             callback(packets)
 
         total_packets += len(packets)
         page_count += 1
         print(f"  Page {page_count}: {len(packets)} packets (total: {total_packets})")
 
-        # Check for continuation token
-        continuation_token = response.headers.get('Continuation-Token')
-        if not continuation_token:
-            break  # No more pages
+        token = response.headers.get("Continuation-Token")
+        if not token:      # absent or empty string: done with this range
+            break
 
-        # Set token for next request
-        headers['Continuation-Token'] = continuation_token
-        params = {}  # Clear other params when using continuation token
+        headers["Continuation-Token"] = token
+        params = {}        # ignored once a token is set anyway
 
     return total_packets
 
 # Example usage with callback
+import base64
+
 def process_packet_batch(packets):
-    """Process a batch of packets"""
     for packet in packets:
-        # Decode payload
-        payload = base64.b64decode(packet['payload'])
-        # Store in database
+        payload = base64.b64decode(packet["device"]["payload"])
         save_to_database(packet)
 
 total = stream_all_packets(
     api_token="your-token",
     org_id="your-org-id",
-    start_time=datetime.utcnow() - timedelta(days=7),
+    start=int(time.time()) - 7 * 86400,
+    end=int(time.time()),
     callback=process_packet_batch
 )
 print(f"\nTotal packets streamed: {total}")
 ```
 
-### Step 3: Filter by Device or Tags
+**Open stream (continuous ingestion)**: omit `end`, persist the last non-empty token, and poll on the server's schedule:
 
-Retrieve packets for specific devices or device groups.
-
-**Filter by Single Device**:
 ```python
-def stream_device_packets(api_token, org_id, device_id, start_time, end_time):
-    """Stream packets for a specific device"""
+def run_open_stream(api_token, org_id, callback, saved_token=None):
+    """Continuously ingest packets; resumes from a persisted token"""
     url = f"https://api.hubble.com/api/org/{org_id}/packets"
-
-    headers = {"Authorization": f"Bearer {api_token}"}
-    params = {
-        "device_id": device_id,
-        "start_time": start_time.isoformat(),
-        "end_time": end_time.isoformat()
-    }
-
-    packets = []
+    base_headers = {"Authorization": f"Bearer {api_token}"}
+    token = saved_token
 
     while True:
+        headers = dict(base_headers)
+        params = None
+        if token:
+            headers["Continuation-Token"] = token
+        else:
+            params = {"start": int(time.time()) - 3600}  # first run: last hour
+
         response = requests.get(url, headers=headers, params=params)
+        if response.status_code == 429:
+            time.sleep(int(response.headers.get("Retry-After", 60)))
+            continue
         response.raise_for_status()
 
-        data = response.json()
-        packets.extend(data['packets'])
+        packets = response.json().get("packets", [])
+        if packets:
+            callback(packets)
 
-        continuation_token = response.headers.get('Continuation-Token')
-        if not continuation_token:
-            break
-
-        headers['Continuation-Token'] = continuation_token
-        params = {}
-
-    return packets
+        new_token = response.headers.get("Continuation-Token", "")
+        if new_token:
+            token = new_token
+            persist_token(token)    # survive restarts
+        else:
+            # Caught up. Keep the previous token and wait as suggested.
+            time.sleep(int(response.headers.get("Retry-After", 30)))
 ```
 
-**Filter by Platform Tag**:
+### Step 3: Filter by Device or Tags
+
+**Filter by single device** (troubleshooting only; single-device streams close when they reach current time, so don't build high-volume retrieval on this):
+
 ```python
-def stream_packets_by_platform(api_token, org_id, platform, start_time, end_time):
-    """Stream packets for devices on specific platform (e.g., LoRaWAN)"""
-    url = f"https://api.hubble.com/api/org/{org_id}/packets"
-
-    headers = {"Authorization": f"Bearer {api_token}"}
-    params = {
-        "platform_tag": f"hubnet.platform={platform}",
-        "start_time": start_time.isoformat(),
-        "end_time": end_time.isoformat()
-    }
-
-    # Same streaming logic as above
-    # ...
+params = {
+    "device_id": device_id,
+    "start": int(time.time()) - 86400
+}
 ```
+
+**Filter by platform tag** (only platform tags are queryable: `_env:production`, `_env:sandbox`; custom tags aren't supported on this endpoint):
+
+```python
+params = {
+    "filter_tags": "_env:production",
+    "start": int(time.time()) - 86400
+}
+```
+
+To segment by custom tags, filter client-side on `packet["device"]["tags"]`, or fetch the device list (which returns full tag maps) and route packets by `packet["device"]["id"]`.
 
 ### Step 4: Decode and Process Packets
 
-Extract meaningful data from Base64-encoded payloads.
+Packets are nested: payload, RSSI, and timestamps live under `packet["device"]`, GPS under `packet["location"]`.
 
 **Python Implementation**:
 ```python
@@ -520,141 +465,46 @@ import struct
 
 def decode_packet_payload(packet):
     """Decode packet payload based on your data format"""
-    # Payload is Base64-encoded
-    payload_b64 = packet['payload']
-    payload_binary = base64.b64decode(payload_b64)
+    device = packet["device"]
+    payload_binary = base64.b64decode(device["payload"])
 
-    # Example: Decode temperature/humidity sensor data
-    # Format: 2 bytes temperature (int16), 2 bytes humidity (uint16)
+    # Example: 2 bytes temperature (int16), 2 bytes humidity (uint16)
     if len(payload_binary) >= 4:
-        temperature_raw, humidity_raw = struct.unpack('>hH', payload_binary[:4])
-
-        # Convert to actual values (example scaling)
-        temperature_c = temperature_raw / 100.0
-        humidity_percent = humidity_raw / 100.0
+        temperature_raw, humidity_raw = struct.unpack(">hH", payload_binary[:4])
 
         return {
-            'device_id': packet['device_id'],
-            'temperature_c': temperature_c,
-            'humidity_percent': humidity_percent,
-            'timestamp': packet['received_at'],
-            'rssi': packet.get('rssi'),
-            'snr': packet.get('snr')
+            "device_id": device["id"],
+            "temperature_c": temperature_raw / 100.0,
+            "humidity_percent": humidity_raw / 100.0,
+            "timestamp": device["timestamp"],        # unix seconds (float)
+            "rssi": device.get("rssi"),              # gateway-measured, TERRESTRIAL only
+            "network_type": packet["network_type"],  # TERRESTRIAL | SATELLITE
+            "latitude": packet.get("location", {}).get("latitude"),
+            "longitude": packet.get("location", {}).get("longitude"),
         }
 
     return None
 
-# Process and store packets
 def process_and_store(packets):
-    """Decode and store packets in database"""
     for packet in packets:
         decoded = decode_packet_payload(packet)
         if decoded:
             print(f"Device {decoded['device_id']}: "
                   f"{decoded['temperature_c']:.1f}°C, "
                   f"{decoded['humidity_percent']:.1f}%")
-            # Save to database
-            db.insert('sensor_readings', decoded)
+            db.insert("sensor_readings", decoded)
 ```
 
-### Step 5: Schedule Regular Polling
+### Step 5: Run Continuous Ingestion
 
-Set up periodic packet retrieval for ongoing monitoring.
-
-**Python Implementation using APScheduler**:
-```python
-from apscheduler.schedulers.blocking import BlockingScheduler
-from datetime import datetime, timedelta
-
-class PacketPoller:
-    def __init__(self, api_token, org_id):
-        self.api_token = api_token
-        self.org_id = org_id
-        self.last_poll_time = datetime.utcnow()
-
-    def poll_new_packets(self):
-        """Poll for packets since last check"""
-        end_time = datetime.utcnow()
-        start_time = self.last_poll_time
-
-        print(f"\nPolling packets from {start_time} to {end_time}")
-
-        total = stream_all_packets(
-            self.api_token,
-            self.org_id,
-            start_time=start_time,
-            end_time=end_time,
-            callback=process_and_store
-        )
-
-        print(f"Processed {total} new packets")
-        self.last_poll_time = end_time
-
-# Set up scheduler
-poller = PacketPoller("your-token", "your-org-id")
-
-scheduler = BlockingScheduler()
-scheduler.add_job(poller.poll_new_packets, 'interval', minutes=5)
-
-print("Starting packet poller (every 5 minutes)...")
-scheduler.start()
-```
+Prefer the open-stream pattern from Step 2 over timestamp-window polling: the continuation token guarantees you never miss or double-count packets between polls, and the `Retry-After` header tells you when to poll next. If you'd rather not poll at all, use webhooks (next workflow).
 
 ### Best Practices
 
-**Rate Limiting**:
-```python
-import time
-
-def stream_with_rate_limiting(api_token, org_id, start_time, end_time):
-    """Stream packets with rate limit handling"""
-    url = f"https://api.hubble.com/api/org/{org_id}/packets"
-    headers = {"Authorization": f"Bearer {api_token}"}
-    params = {"start_time": start_time.isoformat(), "end_time": end_time.isoformat()}
-
-    max_retries = 5
-    retry_count = 0
-
-    while True:
-        try:
-            response = requests.get(url, headers=headers, params=params)
-
-            if response.status_code == 429:
-                # Rate limited
-                retry_after = int(response.headers.get('Retry-After', 60))
-                print(f"  Rate limited. Waiting {retry_after}s...")
-                time.sleep(retry_after)
-                retry_count += 1
-                if retry_count >= max_retries:
-                    print("  Max retries exceeded")
-                    break
-                continue
-
-            response.raise_for_status()
-            data = response.json()
-
-            # Process packets
-            process_packet_batch(data['packets'])
-
-            # Check continuation
-            continuation_token = response.headers.get('Continuation-Token')
-            if not continuation_token:
-                break
-
-            headers['Continuation-Token'] = continuation_token
-            params = {}
-            retry_count = 0  # Reset on success
-
-            # Small delay to avoid hitting rate limits
-            time.sleep(0.5)
-
-        except requests.exceptions.RequestException as e:
-            print(f"  Error: {e}")
-            retry_count += 1
-            if retry_count >= max_retries:
-                break
-            time.sleep(2 ** retry_count)  # Exponential backoff
-```
+- Persist the continuation token durably (database, not memory) so restarts resume cleanly.
+- Honor `Retry-After` on both `200` (caught up) and `429` (rate limited) responses.
+- Treat absent-vs-empty token differently: absent = bounded query finished, empty string = open stream caught up.
+- Remember the 30-day retention window when backfilling.
 
 ---
 
@@ -662,95 +512,21 @@ def stream_with_rate_limiting(api_token, org_id, start_time, end_time):
 
 ### Overview
 
-Set up real-time packet delivery to your HTTP endpoint via webhooks.
+Set up real-time packet delivery to your HTTP endpoint via webhooks. Hubble POSTs batches of full packet objects (the same shape as the packets endpoint) and signs every request with your webhook's secret in the `HTTP-X-HUBBLE-TOKEN` header.
 
 ### Prerequisites
 
-- API key with `webhooks:write` scope
+- API key with `write-webhooks` scope (plus `read-platform-metrics` for monitoring)
 - Publicly accessible HTTPS endpoint
 - Web server capable of handling POST requests
 
-### Step 1: Implement Webhook Endpoint
+### Step 1: Register Webhook with Hubble
 
-Create HTTP endpoint to receive packet batches.
-
-**Flask Example**:
-```python
-from flask import Flask, request, abort
-import hmac
-import hashlib
-
-app = Flask(__name__)
-WEBHOOK_SECRET = "your-secret-token"
-
-@app.route('/webhook/hubble', methods=['POST'])
-def hubble_webhook():
-    # Verify request is from Hubble
-    token = request.headers.get('HTTP-X-HUBBLE-TOKEN')
-    if token != WEBHOOK_SECRET:
-        abort(403, "Invalid webhook token")
-
-    # Parse packet data
-    data = request.json
-    packets = data.get('packets', [])
-
-    print(f"Received {len(packets)} packets")
-
-    # Process each packet
-    for packet in packets:
-        process_packet(packet)
-
-    # Return 200 to acknowledge receipt
-    return '', 200
-
-def process_packet(packet):
-    """Process a single packet"""
-    device_id = packet['device_id']
-    payload = base64.b64decode(packet['payload'])
-    timestamp = packet['received_at']
-
-    # Your processing logic
-    print(f"  Device {device_id}: {len(payload)} bytes at {timestamp}")
-    # Store in database, trigger alerts, etc.
-
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000)
-```
-
-**FastAPI Example**:
-```python
-from fastapi import FastAPI, Header, HTTPException, Request
-
-app = FastAPI()
-WEBHOOK_SECRET = "your-secret-token"
-
-@app.post("/webhook/hubble")
-async def hubble_webhook(
-    request: Request,
-    http_x_hubble_token: str = Header(None)
-):
-    # Verify token
-    if http_x_hubble_token != WEBHOOK_SECRET:
-        raise HTTPException(status_code=403, detail="Invalid token")
-
-    # Parse body
-    data = await request.json()
-    packets = data.get('packets', [])
-
-    # Process packets asynchronously
-    for packet in packets:
-        await process_packet_async(packet)
-
-    return {"status": "ok"}
-```
-
-### Step 2: Register Webhook with Hubble
-
-Register your endpoint to start receiving packets.
+Register first: **Hubble generates the secret** and returns it once in the creation response. You don't supply one.
 
 **Python Implementation**:
 ```python
-def register_webhook(api_token, org_id, webhook_url, secret, batch_size=100):
+def register_webhook(api_token, org_id, webhook_url, name, batch_size=100):
     """Register webhook endpoint with Hubble"""
     url = f"https://api.hubble.com/api/org/{org_id}/webhooks"
 
@@ -761,31 +537,30 @@ def register_webhook(api_token, org_id, webhook_url, secret, batch_size=100):
 
     payload = {
         "url": webhook_url,
-        "name": "Production Webhook",
-        "max_batch_size": batch_size,
-        "secret": secret
+        "name": name,
+        "max_batch_size": batch_size     # 10 to 1000, default 100
     }
 
     response = requests.post(url, json=payload, headers=headers)
 
-    if response.status_code == 201:
-        webhook = response.json()['webhook']
+    if response.status_code == 200:
+        webhook = response.json()
         print(f"✓ Webhook registered successfully")
         print(f"  Webhook ID: {webhook['webhook_id']}")
         print(f"  URL: {webhook['url']}")
-        print(f"  Batch size: {webhook['max_batch_size']}")
+        print(f"  Secret: {webhook['secret']}")
+        print(f"  WARNING: store the secret now; it's not returned again")
         return webhook
     else:
         print(f"✗ Webhook registration failed: {response.status_code}")
         print(f"  Error: {response.text}")
         return None
 
-# Example usage
 webhook = register_webhook(
     api_token="your-token",
     org_id="your-org-id",
     webhook_url="https://your-domain.com/webhook/hubble",
-    secret="your-secret-token",
+    name="Production Webhook",
     batch_size=100
 )
 ```
@@ -798,79 +573,129 @@ curl -X POST "https://api.hubble.com/api/org/YOUR_ORG_ID/webhooks" \
   -d '{
     "url": "https://your-domain.com/webhook/hubble",
     "name": "Production Webhook",
-    "max_batch_size": 100,
-    "secret": "your-secret-token"
+    "max_batch_size": 100
   }'
+```
+
+### Step 2: Implement Webhook Endpoint
+
+Validate the Hubble-generated secret and process the packet batch.
+
+**Flask Example**:
+```python
+from flask import Flask, request, abort
+import base64
+import hmac
+
+app = Flask(__name__)
+WEBHOOK_SECRET = "secret-from-registration-response"
+
+@app.route('/webhook/hubble', methods=['POST'])
+def hubble_webhook():
+    # Verify request is from Hubble
+    token = request.headers.get('HTTP-X-HUBBLE-TOKEN', '')
+    if not hmac.compare_digest(token, WEBHOOK_SECRET):
+        abort(403, "Invalid webhook token")
+
+    # Body shape matches the packets endpoint: {"packets": [ ... ]}
+    data = request.json
+    packets = data.get('packets', [])
+
+    print(f"Received {len(packets)} packets")
+
+    for packet in packets:
+        process_packet(packet)
+
+    # Return 200 to acknowledge receipt
+    return '', 200
+
+def process_packet(packet):
+    """Process a single packet (nested structure)"""
+    device = packet['device']
+    payload = base64.b64decode(device['payload'])
+    print(f"  Device {device['id']}: {len(payload)} bytes "
+          f"at {device['timestamp']} via {packet['network_type']}")
+    # Store in database, trigger alerts, etc.
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5000)
+```
+
+**FastAPI Example**:
+```python
+from fastapi import FastAPI, Header, HTTPException, Request
+import hmac
+
+app = FastAPI()
+WEBHOOK_SECRET = "secret-from-registration-response"
+
+@app.post("/webhook/hubble")
+async def hubble_webhook(
+    request: Request,
+    http_x_hubble_token: str = Header(None)
+):
+    if not (http_x_hubble_token and
+            hmac.compare_digest(http_x_hubble_token, WEBHOOK_SECRET)):
+        raise HTTPException(status_code=403, detail="Invalid token")
+
+    data = await request.json()
+    for packet in data.get('packets', []):
+        await process_packet_async(packet)
+
+    return {"status": "ok"}
 ```
 
 ### Step 3: Test Webhook Delivery
 
-Send test packets and verify webhook receives them.
+Send a packet from a test device (or wait for live traffic), then confirm deliveries via webhook metrics.
 
-**Manual Test**:
-```bash
-# Use your test device to send a packet
-# Or use Hubble Dashboard to send test packet
-```
-
-**Monitor Webhook**:
 ```python
-import time
-
-def monitor_webhook_metrics(api_token, org_id, webhook_id, duration=300):
-    """Monitor webhook delivery for specified duration (seconds)"""
+def check_webhook_deliveries(api_token, org_id):
+    """Snapshot webhook delivery metrics for the last day"""
     url = f"https://api.hubble.com/api/org/{org_id}/webhook_metrics"
     headers = {"Authorization": f"Bearer {api_token}"}
-    params = {"webhook_id": webhook_id, "days_back": 1}
+    params = {"days": 1, "time_interval": "hour"}
 
-    print(f"Monitoring webhook for {duration}s...")
-    start_time = time.time()
+    response = requests.get(url, headers=headers, params=params)
+    response.raise_for_status()
+    data = response.json()
 
-    while time.time() - start_time < duration:
-        response = requests.get(url, headers=headers, params=params)
-        if response.status_code == 200:
-            data = response.json()
-            if data['metrics']:
-                latest = data['metrics'][-1]
-                print(f"  Deliveries: {latest['deliveries_attempted']}, "
-                      f"Success: {latest['deliveries_successful']}, "
-                      f"Failed: {latest['deliveries_failed']}")
+    print(f"Total webhook requests: {data['total_requests']}")
+    print(f"Success rate: {data['success_rate'] * 100:.1f}%")   # 0-1 scale
+    for bucket in data.get("buckets", []):
+        print(f"  {bucket['timestamp']}: {bucket['total_requests']} requests, "
+              f"{bucket['success_rate'] * 100:.0f}% ok")
 
-        time.sleep(30)  # Check every 30 seconds
-
-monitor_webhook_metrics("your-token", "your-org-id", webhook['webhook_id'])
+check_webhook_deliveries("your-token", "your-org-id")
 ```
+
+Metrics are org-wide with `days`/`time_interval` params; there's no per-webhook filter, so use distinct URLs per environment if you need separation.
 
 ### Step 4: Implement Error Handling
 
-Handle webhook delivery failures gracefully.
+Handle webhook processing failures gracefully. Any non-2xx from your endpoint triggers a Hubble retry, so failed batches aren't lost, but your handler must be idempotent.
 
 **Retry Logic on Server Side**:
 ```python
 @app.route('/webhook/hubble', methods=['POST'])
 def hubble_webhook():
     try:
-        # Verify token
-        token = request.headers.get('HTTP-X-HUBBLE-TOKEN')
-        if token != WEBHOOK_SECRET:
+        token = request.headers.get('HTTP-X-HUBBLE-TOKEN', '')
+        if not hmac.compare_digest(token, WEBHOOK_SECRET):
             abort(403)
 
-        # Parse data
         data = request.json
-        packets = data.get('packets', [])
-
-        # Process with error handling
-        for packet in packets:
+        for packet in data.get('packets', []):
             try:
                 process_packet(packet)
             except Exception as e:
                 # Log error but continue processing other packets
-                logger.error(f"Error processing packet {packet['packet_id']}: {e}")
+                device_id = packet.get('device', {}).get('id')
+                logger.error(f"Error processing packet from {device_id}: {e}")
 
         return '', 200
 
     except Exception as e:
-        # Log error
         logger.error(f"Webhook error: {e}")
         # Return 500 to trigger Hubble retry
         return '', 500
@@ -879,20 +704,18 @@ def hubble_webhook():
 **Dead Letter Queue for Failed Packets**:
 ```python
 import redis
+import json
 
 redis_client = redis.Redis()
 
 def process_packet(packet):
     """Process packet with DLQ fallback"""
     try:
-        # Main processing
         decode_and_store(packet)
     except Exception as e:
-        # Failed to process, add to DLQ
         redis_client.lpush('packet_dlq', json.dumps(packet))
-        logger.error(f"Packet {packet['packet_id']} moved to DLQ: {e}")
+        logger.error(f"Packet moved to DLQ: {e}")
 
-# Background worker to retry DLQ packets
 def process_dlq():
     """Retry failed packets from DLQ"""
     while True:
@@ -901,26 +724,23 @@ def process_dlq():
             packet = json.loads(packet_json)
             try:
                 decode_and_store(packet)
-                logger.info(f"DLQ packet {packet['packet_id']} processed")
-            except Exception as e:
-                # Re-add to DLQ
+            except Exception:
                 redis_client.lpush('packet_dlq', packet_json)
-                time.sleep(60)  # Back off before retry
+                time.sleep(60)
         else:
             time.sleep(10)
 ```
 
+**Idempotency tip**: dedupe on `(device.id, device.timestamp, device.sequence_number)`; retried batches redeliver the same packets.
+
 ### Step 5: Monitor Webhook Health
 
-Set up continuous monitoring and alerting.
-
-**Health Check Script**:
 ```python
-def check_webhook_health(api_token, org_id, webhook_id, alert_threshold=95.0):
-    """Check webhook delivery success rate"""
+def check_webhook_health(api_token, org_id, alert_threshold=0.95):
+    """Alert when webhook delivery success rate drops"""
     url = f"https://api.hubble.com/api/org/{org_id}/webhook_metrics"
     headers = {"Authorization": f"Bearer {api_token}"}
-    params = {"webhook_id": webhook_id, "days_back": 1}
+    params = {"days": 1}
 
     response = requests.get(url, headers=headers, params=params)
     if response.status_code != 200:
@@ -928,40 +748,43 @@ def check_webhook_health(api_token, org_id, webhook_id, alert_threshold=95.0):
         return False
 
     data = response.json()
-    summary = data.get('summary', {})
+    success_rate = data.get('success_rate', 1.0)     # 0-1; defaults to 1.0 with no traffic
+    total = data.get('total_requests', 0)
 
-    success_rate = summary.get('success_rate', 0.0)
-    total_deliveries = summary.get('total_deliveries', 0)
+    print(f"Webhook Health: {total} requests, {success_rate * 100:.2f}% success")
 
-    print(f"Webhook Health Check:")
-    print(f"  Total deliveries: {total_deliveries}")
-    print(f"  Success rate: {success_rate:.2f}%")
-
-    if success_rate < alert_threshold:
-        send_alert(f"Webhook success rate low: {success_rate:.2f}%")
+    if total > 0 and success_rate < alert_threshold:
+        send_alert(f"Webhook success rate low: {success_rate * 100:.2f}%")
         return False
 
     return True
+```
 
-# Run health check periodically
-scheduler = BlockingScheduler()
-scheduler.add_job(
-    lambda: check_webhook_health("token", "org-id", "webhook-id"),
-    'interval',
-    minutes=15
+### Managing Webhooks
+
+```python
+# List (no secrets returned)
+requests.get(f"{BASE}/api/org/{org_id}/webhooks", headers=headers)
+
+# Update: set_ prefixed fields
+requests.patch(
+    f"{BASE}/api/org/{org_id}/webhooks/{webhook_id}",
+    headers=headers,
+    json={"set_max_batch_size": 500, "set_name": "Renamed Webhook"}
 )
-scheduler.start()
+
+# Delete (stops all traffic to the endpoint)
+requests.delete(f"{BASE}/api/org/{org_id}/webhooks/{webhook_id}", headers=headers)
 ```
 
 ### Best Practices
 
-- **Use HTTPS**: Webhooks must use secure HTTPS endpoints
-- **Validate tokens**: Always check `HTTP-X-HUBBLE-TOKEN` header
-- **Return 200 quickly**: Process packets asynchronously, return 200 ASAP
-- **Handle retries**: Implement idempotency (check packet IDs to avoid duplicates)
-- **Monitor metrics**: Track delivery success rates
-- **Set appropriate batch size**: Larger batches = fewer requests, but larger payloads
-- **Timeout handling**: Respond within 30 seconds or Hubble will retry
+- **Use HTTPS**: webhooks must use secure HTTPS endpoints
+- **Validate tokens**: always check `HTTP-X-HUBBLE-TOKEN` with a constant-time compare
+- **Return 200 quickly**: enqueue packets and process asynchronously
+- **Handle retries**: implement idempotency; retried deliveries repeat packets
+- **Monitor metrics**: track the org-wide success rate via `/webhook_metrics`
+- **Set appropriate batch size**: larger batches mean fewer requests but larger payloads
 
 ---
 
@@ -969,15 +792,17 @@ scheduler.start()
 
 ### Overview
 
-Securely manage API keys including creation, rotation, and revocation.
+Securely manage API keys including creation, scoping, rotation, and revocation.
 
 ### Step 1: Create API Key with Minimal Scopes
 
-Generate key with only required permissions.
+**Critical**: creating a key with NO scopes grants ALL scopes (admin-level access). Always pass an explicit scope list.
 
 **Python Implementation**:
 ```python
-def create_api_key(api_token, org_id, name, scopes):
+import time
+
+def create_api_key(api_token, org_id, name, scopes, expires_at_seconds=None):
     """Create new API key with specific scopes"""
     url = f"https://api.hubble.com/api/org/{org_id}/key"
 
@@ -986,37 +811,37 @@ def create_api_key(api_token, org_id, name, scopes):
         "Content-Type": "application/json"
     }
 
-    payload = {
-        "name": name,
-        "scopes": scopes
-    }
+    payload = {"name": name, "scopes": scopes}
+    if expires_at_seconds is not None:
+        payload["expires_at_seconds"] = expires_at_seconds   # 0 = never expires
 
     response = requests.post(url, json=payload, headers=headers)
 
-    if response.status_code == 201:
+    if response.status_code == 200:
         key_data = response.json()
         print(f"✓ API key created: {key_data['key_id']}")
-        print(f"  Token: {key_data['token']}")
-        print(f"  WARNING: Save this token now, it won't be shown again!")
+        print(f"  Key: {key_data['key']}")
+        print(f"  WARNING: Save this key now, it won't be shown again!")
         return key_data
     else:
         print(f"✗ Key creation failed: {response.status_code}")
         return None
 
-# Example: Create read-only key
+# Example: read-only analytics key, expires in 90 days
 readonly_key = create_api_key(
     api_token="admin-token",
     org_id="your-org-id",
     name="Analytics Read-Only Key",
-    scopes=["devices:read", "packets:read", "metrics:read"]
+    scopes=["read-devices", "read-packets", "read-platform-metrics"],
+    expires_at_seconds=int(time.time()) + 90 * 86400
 )
 
-# Example: Create webhook management key
+# Example: webhook management key
 webhook_key = create_api_key(
     api_token="admin-token",
     org_id="your-org-id",
     name="Webhook Manager",
-    scopes=["webhooks:read", "webhooks:write"]
+    scopes=["read-webhooks", "write-webhooks"]
 )
 ```
 
@@ -1027,7 +852,7 @@ Never commit keys to version control.
 **Environment Variables (.env file)**:
 ```bash
 # .env (add to .gitignore!)
-HUBBLE_API_TOKEN=your-secret-token-here
+HUBBLE_API_TOKEN=your-secret-key-here
 HUBBLE_ORG_ID=7db20441-a04c-49ba-8089-1197b3a66a4b
 ```
 
@@ -1058,19 +883,48 @@ def get_hubble_credentials():
 API_TOKEN, ORG_ID = get_hubble_credentials()
 ```
 
-### Step 3: Implement Key Rotation
+### Step 3: Update Keys In Place
+
+`PATCH` can change a key's name, scopes, and expiration without minting new key material:
+
+```python
+def update_api_key(api_token, org_id, key_id, scopes=None, name=None, expires=None):
+    """Adjust an existing key's metadata, scopes, or expiration"""
+    url = f"https://api.hubble.com/api/org/{org_id}/key/{key_id}"
+    headers = {"Authorization": f"Bearer {api_token}"}
+
+    payload = {}
+    if name is not None:
+        payload["set_name"] = name
+    if scopes is not None:
+        payload["set_scopes"] = scopes
+    if expires is not None:
+        payload["set_expires_at_seconds"] = expires   # 0 removes expiration
+
+    response = requests.patch(url, json=payload, headers=headers)
+    response.raise_for_status()
+    return response.json()
+
+# Example: tighten a key to read-only
+update_api_key("admin-token", "org-id", "key-id",
+               scopes=["read-devices", "read-packets"])
+```
+
+Use this for scope adjustments. Full rotation (next step) is still right when the key material itself may be compromised.
+
+### Step 4: Implement Key Rotation
 
 Rotate keys regularly without downtime.
 
 **Rotation Workflow**:
 ```python
-def rotate_api_key(old_token, org_id, key_name):
+def rotate_api_key(admin_token, org_id, key_name):
     """Rotate API key with zero downtime"""
     print(f"Rotating key: {key_name}")
 
     # Step 1: List current keys to get scopes
     url = f"https://api.hubble.com/api/org/{org_id}/key"
-    headers = {"Authorization": f"Bearer {old_token}"}
+    headers = {"Authorization": f"Bearer {admin_token}"}
 
     response = requests.get(url, headers=headers)
     if response.status_code != 200:
@@ -1078,31 +932,40 @@ def rotate_api_key(old_token, org_id, key_name):
         return None
 
     keys = response.json()['keys']
-    old_key = next((k for k in keys if k['name'] == key_name), None)
+    old_key = next((k for k in keys if k['key_name'] == key_name), None)
 
     if not old_key:
         print(f"✗ Key '{key_name}' not found")
         return None
 
-    # Step 2: Create new key with same scopes
-    new_key = create_api_key(old_token, org_id, key_name, old_key['scopes'])
+    # Step 2: Create new key with the same scopes
+    new_key = create_api_key(admin_token, org_id, key_name, old_key['scopes'])
     if not new_key:
         return None
 
     print(f"\n✓ New key created")
-    print(f"  New Token: {new_key['token']}")
+    print(f"  New Key: {new_key['key']}")
     print(f"\nAction required:")
-    print(f"  1. Update applications with new token")
-    print(f"  2. Verify new token works")
-    print(f"  3. Run: delete_api_key('{old_key['key_id']}')")
+    print(f"  1. Update applications with the new key")
+    print(f"  2. Verify the new key works (GET /api/org/{{org_id}}/check)")
+    print(f"  3. Run: revoke_api_key(..., '{old_key['key_id']}')")
 
     return new_key
 
 # Example usage
-rotate_api_key("current-token", "org-id", "Production API Key")
+rotate_api_key("admin-token", "org-id", "Production API Key")
 ```
 
-### Step 4: Revoke Compromised Keys
+Verify the new key before deleting the old one:
+
+```python
+def verify_key(new_key, org_id):
+    url = f"https://api.hubble.com/api/org/{org_id}/check"
+    response = requests.get(url, headers={"Authorization": f"Bearer {new_key}"})
+    return response.status_code == 200 and response.json().get("org_id") == org_id
+```
+
+### Step 5: Revoke Compromised Keys
 
 Immediately revoke keys if compromised.
 
@@ -1126,14 +989,13 @@ def revoke_api_key(api_token, org_id, key_id):
 revoke_api_key("admin-token", "org-id", "compromised-key-id")
 ```
 
-### Step 5: Audit Key Usage
+### Step 6: Audit Keys
 
-Monitor API key usage and identify unused keys.
-
-**Python Implementation**:
 ```python
+import time
+
 def audit_api_keys(api_token, org_id):
-    """Audit all API keys and their usage"""
+    """Audit all API keys: scopes and expiration"""
     url = f"https://api.hubble.com/api/org/{org_id}/key"
     headers = {"Authorization": f"Bearer {api_token}"}
 
@@ -1146,15 +1008,18 @@ def audit_api_keys(api_token, org_id):
 
     print("\n=== API Key Audit ===\n")
     for key in keys:
-        print(f"Key: {key['name']}")
+        print(f"Key: {key['key_name']}")
         print(f"  ID: {key['key_id']}")
         print(f"  Created: {key['created_at']}")
-        print(f"  Last Used: {key.get('last_used_at', 'Never')}")
-        print(f"  Scopes: {', '.join(key['scopes'])}")
+        expires = key.get('expires_at_seconds', 0)
+        print(f"  Expires: {'never' if not expires else expires}")
+        print(f"  Scopes: {', '.join(key.get('scopes', []))}")
 
-        # Flag unused keys
-        if not key.get('last_used_at'):
-            print(f"  ⚠ WARNING: Key never used, consider revoking")
+        # Flag risky keys
+        if not expires:
+            print(f"  ⚠ WARNING: key never expires; consider setting an expiration")
+        if len(key.get('scopes', [])) >= 16:
+            print(f"  ⚠ WARNING: key has all scopes (admin-level)")
 
         print()
 
@@ -1167,34 +1032,57 @@ audit_api_keys("admin-token", "org-id")
 
 ### Overview
 
-Efficiently update multiple devices in a single API request (up to 1,000 devices).
+Efficiently update or delete multiple devices in a single API request (up to 1,000 devices per call). Batch operations are idempotent: if a `5xx` interrupts a batch, retry the whole request to converge.
 
 ### Step 1: List Devices to Update
 
-Identify target devices using filters.
+The device list endpoint filters on platform tags and timestamps server-side. For custom tags, page through devices and filter client-side (the list returns each device's full tag map).
 
 **Python Implementation**:
 ```python
-def find_devices_by_tag(api_token, org_id, tag_key, tag_value):
-    """Find all devices with a specific tag"""
+def list_all_devices(api_token, org_id):
+    """Page through every device via Continuation-Token"""
     url = f"https://api.hubble.com/api/org/{org_id}/devices"
     headers = {"Authorization": f"Bearer {api_token}"}
-    params = {"tag": f"{tag_key}={tag_value}"}
+    params = {"limit": 1000}
 
-    response = requests.get(url, headers=headers, params=params)
-    if response.status_code != 200:
-        return []
+    devices = []
+    while True:
+        response = requests.get(url, headers=headers, params=params)
+        response.raise_for_status()
+        devices.extend(response.json().get('devices', []))
 
-    return response.json()['devices']
+        token = response.headers.get('Continuation-Token')
+        if not token:
+            break
+        headers['Continuation-Token'] = token
+
+    return devices
+
+def find_devices_by_tag(api_token, org_id, tag_key, tag_value):
+    """Find all devices with a specific custom tag (client-side filter)"""
+    return [
+        d for d in list_all_devices(api_token, org_id)
+        if d.get('tags', {}).get(tag_key) == tag_value
+    ]
 
 # Example: Find all devices in warehouse-a
 devices = find_devices_by_tag("token", "org-id", "location", "warehouse-a")
 print(f"Found {len(devices)} devices")
 ```
 
+Server-side filters worth knowing:
+```python
+# Devices that have never sent a packet
+params = {"filter_most_recent_packet_ts": "between:0:1"}
+
+# Devices registered in the last day (unix seconds; after inclusive, before exclusive)
+params = {"filter_created_ts": f"between:{int(time.time()) - 86400}:{int(time.time())}"}
+```
+
 ### Step 2: Prepare Batch Update
 
-Create update payload for multiple devices.
+Updates use `set_` prefixed fields. `set_tags` **replaces** the device's tag map, so merge with existing tags client-side if you're adding.
 
 **Python Implementation**:
 ```python
@@ -1205,14 +1093,12 @@ def prepare_batch_update(devices, new_tags=None, name_prefix=None):
     for device in devices:
         update = {"device_id": device['id']}
 
-        # Add new tags (merge with existing)
+        # set_tags replaces; merge to preserve existing tags
         if new_tags:
-            merged_tags = {**device.get('tags', {}), **new_tags}
-            update['tags'] = merged_tags
+            update['set_tags'] = {**device.get('tags', {}), **new_tags}
 
-        # Update name with prefix
         if name_prefix:
-            update['name'] = f"{name_prefix}{device['name']}"
+            update['set_name'] = f"{name_prefix}{device['name']}"
 
         updates.append(update)
 
@@ -1227,14 +1113,14 @@ updates = prepare_batch_update(
 
 ### Step 3: Execute Batch Update
 
-Send batch update request (max 1,000 devices).
+Send batch update request (max 1,000 devices). The response returns the updated device objects; there's no per-item status list, so a `200` means the batch applied.
 
 **Python Implementation**:
 ```python
-def batch_update_devices(api_token, org_id, updates):
+def batch_update_devices(api_token, org_id, updates, max_retries=3):
     """Update multiple devices in a single request"""
     if len(updates) > 1000:
-        print(f"⚠ Warning: {len(updates)} devices exceed 1,000 limit. Splitting...")
+        print(f"⚠ {len(updates)} devices exceed the 1,000 limit. Splitting...")
         return batch_update_devices_chunked(api_token, org_id, updates)
 
     url = f"https://api.hubble.com/api/org/{org_id}/devices"
@@ -1245,29 +1131,29 @@ def batch_update_devices(api_token, org_id, updates):
 
     payload = {"updates": updates}
 
-    response = requests.patch(url, json=payload, headers=headers)
+    for attempt in range(max_retries):
+        response = requests.patch(url, json=payload, headers=headers)
 
-    if response.status_code == 200:
-        results = response.json()['results']
-        successful = sum(1 for r in results if r['status'] == 'success')
-        failed = sum(1 for r in results if r['status'] == 'error')
+        if response.status_code == 200:
+            devices = response.json()['devices']
+            print(f"✓ Batch update complete: {len(devices)} devices")
+            return devices
 
-        print(f"✓ Batch update complete")
-        print(f"  Successful: {successful}")
-        print(f"  Failed: {failed}")
+        if response.status_code >= 500:
+            # Updates are idempotent: retry the whole batch to converge
+            wait = 2 ** attempt
+            print(f"  5xx from server, retrying whole batch in {wait}s...")
+            time.sleep(wait)
+            continue
 
-        # Log failures
-        for result in results:
-            if result['status'] == 'error':
-                print(f"  ✗ Device {result['device_id']}: {result['error']}")
-
-        return results
-    else:
-        print(f"✗ Batch update failed: {response.status_code}")
+        print(f"✗ Batch update failed: {response.status_code} {response.text}")
         return None
 
+    print(f"✗ Batch update failed after {max_retries} retries")
+    return None
+
 # Execute update
-results = batch_update_devices("token", "org-id", updates)
+updated = batch_update_devices("token", "org-id", updates)
 ```
 
 ### Step 4: Handle Large Batches (>1,000 devices)
@@ -1278,58 +1164,72 @@ Split into chunks for batches exceeding 1,000 devices.
 ```python
 def batch_update_devices_chunked(api_token, org_id, updates, chunk_size=1000):
     """Update devices in chunks of 1,000"""
-    all_results = []
+    all_updated = []
 
     for i in range(0, len(updates), chunk_size):
         chunk = updates[i:i + chunk_size]
         print(f"\nProcessing chunk {i // chunk_size + 1} ({len(chunk)} devices)")
 
-        results = batch_update_devices(api_token, org_id, chunk)
-        if results:
-            all_results.extend(results)
+        updated = batch_update_devices(api_token, org_id, chunk)
+        if updated:
+            all_updated.extend(updated)
 
         # Rate limiting: wait between chunks
         if i + chunk_size < len(updates):
-            print("  Waiting 2s before next chunk...")
             time.sleep(2)
 
-    return all_results
+    return all_updated
 
 # Example: Update 5,000 devices
 large_updates = prepare_batch_update(all_devices, new_tags={"status": "active"})
 results = batch_update_devices_chunked("token", "org-id", large_updates)
 ```
 
-### Step 5: Verify Updates
+### Step 5: Batch Delete
 
-Confirm updates were applied correctly.
+Same shape, same limits, same idempotency. The response is an empty object on success.
+
+```python
+def batch_delete_devices(api_token, org_id, device_ids):
+    """Delete up to 1,000 devices in one request (permanent)"""
+    url = f"https://api.hubble.com/api/org/{org_id}/devices"
+    headers = {"Authorization": f"Bearer {api_token}"}
+
+    response = requests.delete(url, headers=headers, json={"device_ids": device_ids})
+
+    if response.status_code == 200:
+        print(f"✓ Deleted {len(device_ids)} devices")
+        return True
+
+    print(f"✗ Batch delete failed: {response.status_code} {response.text}")
+    return False
+```
+
+### Step 6: Verify Updates
+
+Confirm updates were applied correctly. `GET /devices/{device_id}` returns the device object directly.
 
 **Python Implementation**:
 ```python
 def verify_batch_update(api_token, org_id, device_ids, expected_tag_key, expected_tag_value):
     """Verify devices have expected tag"""
-    url = f"https://api.hubble.com/api/org/{org_id}/devices"
+    base = f"https://api.hubble.com/api/org/{org_id}/devices"
     headers = {"Authorization": f"Bearer {api_token}"}
 
     verified = 0
     failed = 0
 
     for device_id in device_ids:
-        response = requests.get(f"{url}/{device_id}", headers=headers)
+        response = requests.get(f"{base}/{device_id}", headers=headers)
         if response.status_code == 200:
-            device = response.json()['device']
-            tags = device.get('tags', {})
-
-            if tags.get(expected_tag_key) == expected_tag_value:
+            device = response.json()
+            if device.get('tags', {}).get(expected_tag_key) == expected_tag_value:
                 verified += 1
             else:
                 failed += 1
                 print(f"✗ Device {device_id} missing expected tag")
 
-    print(f"\nVerification complete:")
-    print(f"  Verified: {verified}")
-    print(f"  Failed: {failed}")
-
+    print(f"\nVerification complete: {verified} verified, {failed} failed")
     return failed == 0
 
 # Verify deployment tag was added
@@ -1347,7 +1247,7 @@ def batch_update_workflow(api_token, org_id, filter_tag, new_tags):
     """Complete workflow for batch updating devices"""
     print(f"\n=== Batch Update Workflow ===\n")
 
-    # Step 1: Find target devices
+    # Step 1: Find target devices (client-side custom tag filter)
     print(f"Step 1: Finding devices with tag '{filter_tag}'...")
     key, value = filter_tag.split('=')
     devices = find_devices_by_tag(api_token, org_id, key, value)
@@ -1357,21 +1257,21 @@ def batch_update_workflow(api_token, org_id, filter_tag, new_tags):
         print("  No devices to update")
         return
 
-    # Step 2: Prepare updates
+    # Step 2: Prepare updates (set_tags replaces, so we merge)
     print(f"\nStep 2: Preparing batch update...")
     updates = prepare_batch_update(devices, new_tags=new_tags)
     print(f"  Prepared {len(updates)} updates")
 
     # Step 3: Execute batch update
     print(f"\nStep 3: Executing batch update...")
-    results = batch_update_devices_chunked(api_token, org_id, updates)
+    batch_update_devices_chunked(api_token, org_id, updates)
 
     # Step 4: Verify updates
     print(f"\nStep 4: Verifying updates...")
     device_ids = [d['id'] for d in devices]
     verify_key = list(new_tags.keys())[0]
-    verify_value = new_tags[verify_key]
-    success = verify_batch_update(api_token, org_id, device_ids, verify_key, verify_value)
+    success = verify_batch_update(api_token, org_id, device_ids,
+                                  verify_key, new_tags[verify_key])
 
     if success:
         print(f"\n✓ Batch update workflow complete!")
@@ -1398,11 +1298,11 @@ if __name__ == "__main__":
 
 These workflows cover the most common Hubble Cloud API integration scenarios:
 
-1. **Device Onboarding**: Complete process from credential generation to connectivity testing
-2. **Packet Streaming**: Efficient retrieval of large packet datasets with continuation tokens
-3. **Webhook Configuration**: Real-time packet delivery with proper security and error handling
-4. **API Key Management**: Secure key creation, rotation, and auditing
-5. **Device Batch Operations**: Efficient mass updates for fleet management
+1. **Device Onboarding**: registration with server-generated keys, encryption/EID config, firmware provisioning, connectivity testing
+2. **Packet Streaming**: bounded queries and open streams with continuation tokens and Retry-After pacing
+3. **Webhook Configuration**: real-time packet delivery with Hubble-generated secrets and idempotent processing
+4. **API Key Management**: least-privilege creation, in-place scope updates, rotation, and auditing
+5. **Device Batch Operations**: idempotent mass updates and deletes for fleet management
 
 For additional examples and code snippets, see [examples.md](./examples.md).
 For troubleshooting common issues, see [troubleshooting.md](./troubleshooting.md).

@@ -1,0 +1,28 @@
+{
+  "name": "hubble-device-sdk",
+  "version": "1.0.0",
+  "description": "Claude Skill for integrating the Hubble Device SDK: firmware that connects any BLE 5.0+ chip to the Hubble Network (Zephyr, FreeRTOS, ESP-IDF, bare metal)",
+  "author": {
+    "name": "Hubble Network",
+    "email": "support@hubble.com",
+    "url": "https://hubble.com"
+  },
+  "homepage": "https://hubble.com/docs/device-sdk/intro",
+  "repository": "https://github.com/HubbleNetwork/agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "hubble",
+    "iot",
+    "bluetooth",
+    "ble",
+    "firmware",
+    "embedded",
+    "zephyr",
+    "freertos",
+    "esp-idf",
+    "device-sdk"
+  ],
+  "skills": [
+    "./skills/hubble-device-sdk"
+  ]
+}

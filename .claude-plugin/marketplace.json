@@ -8,6 +8,21 @@
       "name": "hubble-cloud-api",
       "source": "./hubble-cloud-api-skill",
       "description": "Complete Claude Skill for Hubble Network Cloud API integration with devices, packets, webhooks, and metrics"
+    },
+    {
+      "name": "hubble-device-sdk",
+      "source": "./hubble-device-sdk-skill",
+      "description": "Claude Skill for the Hubble Device SDK: firmware that connects any BLE 5.0+ chip to the Hubble Network (Zephyr, FreeRTOS, ESP-IDF, bare metal)"
+    },
+    {
+      "name": "hubble-mobile-sdk",
+      "source": "./hubble-mobile-sdk-skill",
+      "description": "Claude Skill for the Hubble Gateway SDK for iOS and Android: turn a mobile app into a passive background BLE gateway"
+    },
+    {
+      "name": "hubble-gateway-sdk",
+      "source": "./hubble-gateway-sdk-skill",
+      "description": "Claude Skill for Hubble BLE gateways on Linux: ready-to-run gateway service for Raspberry Pi and the Python SDK for custom gateways"
     }
   ]
 }

@@ -1,0 +1,28 @@
+{
+  "name": "hubble-mobile-sdk",
+  "version": "1.0.0",
+  "description": "Claude Skill for integrating the Hubble Gateway SDK for iOS and Android: turn a mobile app into a passive background BLE gateway on the Hubble Network",
+  "author": {
+    "name": "Hubble Network",
+    "email": "support@hubble.com",
+    "url": "https://hubble.com"
+  },
+  "homepage": "https://hubble.com",
+  "repository": "https://github.com/HubbleNetwork/agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "hubble",
+    "iot",
+    "bluetooth",
+    "ble",
+    "ios",
+    "android",
+    "swift",
+    "kotlin",
+    "gateway",
+    "mobile-sdk"
+  ],
+  "skills": [
+    "./skills/hubble-mobile-sdk"
+  ]
+}

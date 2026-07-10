@@ -1,8 +1,12 @@
+# Added because of linter warnings on path parameters being required https://github.com/redhat-developer/vscode-yaml/issues/532
+# yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 openapi: 3.0.0
 info:
   title: Hubble Platform API
   description: |
-    The Hubble Cloud API offers a variety of endpoints for managing API keys and webhooks, registering devices with Hubble, retrieving data packets, accessing platform metrics and billing data, and more. 
+    The Hubble platform is built API-first. Use our Cloud API to manage your devices
+    and access device data programmatically. 
+    We've designed our API following RESTful principles. 
     Each endpoint returns standard HTTP status codes and may include JSON payloads.
 
     ---
@@ -11,12 +15,12 @@ info:
     Use API Keys to authenticate with the Hubble Cloud API for your organization. 
 
     ### Generate an API Key
-    Log in to your Hubble dashboard. Navigate to **Developer > API Tokens** to create a new API Key. 
-    Provide a name for the token and set an appropriate expiration date for temporary access.
+    Log in to your Hubble dashboard. Navigate to **Developer Tools > API Tokens** to create a new API Key. 
+    Provide a name for the token, and set an appropriate expiration date for temporary access.
 
     ### Organization ID
-    You will need your Organization ID to call the API. From your Hubble dashboard, navigate to 
-    **Developer > API Tokens** or **Organization Settings** to locate the Organization ID. 
+    You will need `org_id` to make API requests. From your Hubble dashboard, navigate to 
+    **Developer Tooks > API Tokens**, or **Organization Settings**, to find your Organization ID. 
 
     ### Authorization Scopes
     API endpoints require specific authorization scopes to perform the intended operation. 
@@ -56,6 +60,14 @@ info:
     - Set appropriate expiration dates for temporary access    
     
     ---
+
+    ## Import API Definition
+    You can quickly import the Hubble Cloud API into your preferred developer environment (such as Postman or Insomnia) using our **public OpenAPI definition**.
+    Simply download or import the YAML file directly:
+
+    [https://hubble.com/docs/openapi.yaml](https://hubble.com/docs/openapi.yaml)
+    
+    ---
     
     ## Pagination
     When the number of objects requested exceeds the maximum page size for an endpoint, the API response will be paginated. 
@@ -83,7 +95,7 @@ info:
     ---
     
     ## Status Codes
-    The Hubble Cloud API returns the following HTTP status codes: `200`, `400`, `401`, `404`, `429` and `500`. 
+    The Hubble Cloud API returns the following HTTP status codes: `200`, `400`, `401`, `403`, `404`, `429` and `500`. 
     Use the tailored message returned with each status code for insight in the specific context of the endpoint you are attempting to access.
 
     ---
@@ -112,6 +124,7 @@ paths:
       tags:
         - API Keys
       operationId: validate-api-key
+      x-criticality: high
       summary: Validate an API Key
       description: Confirm your API key is valid.
       parameters:
@@ -136,6 +149,7 @@ paths:
       tags:
         - API Keys
       operationId: provision-api-key
+      x-criticality: high
       summary: Provision an API Key
       description: |
         Provision a new API Key for your organization.
@@ -188,6 +202,7 @@ paths:
       tags:
         - API Keys
       operationId: list-api-keys
+      x-criticality: high
       summary: List all API Keys
       description: |
         List all valid API Keys for your organization.
@@ -217,6 +232,7 @@ paths:
       tags:
         - API Keys
       operationId: delete-api-key
+      x-criticality: high
       summary: Delete an API Key
       description: |
         Permanently delete an API Key from your organization.
@@ -249,6 +265,7 @@ paths:
       tags:
         - API Keys
       operationId: update-api-key
+      x-criticality: high
       summary: Update an API Key
       description: |
         Update metadata for an API key, including name, authorization scopes, and expiration time.
@@ -299,6 +316,7 @@ paths:
       tags:
         - API Keys
       operationId: list-key-scopes
+      x-criticality: high
       summary: List Key Scopes
       description: |
         Retrieve a list of all available authorization scopes that can be assigned to API keys.
@@ -340,6 +358,7 @@ paths:
       tags:
         - Organizations
       operationId: update-organization-metadata
+      x-criticality: medium
       summary: Update Organization Metadata
       description: |
         Update metadata for an organization.
@@ -382,6 +401,7 @@ paths:
       tags:
         - Organizations
       operationId: retrieve-organization-metadata
+      x-criticality: medium
       summary: Retrieve Organization Metadata
       description: |
         Retrieve metadata for an organization.
@@ -406,22 +426,47 @@ paths:
       tags:
         - Devices
       operationId: register-new-devices
+      x-criticality: high
       summary: Register New Devices
       description: |
         Register one or more devices to your organization.
-        This endpoint supports provisioning multiple devices at once and allows specification of encryption type.
+
+        **Required Scope:** `write-devices`
+
+        ## Overview
+        This endpoint supports bulk device registration with specified encryption mode, and custom naming and tagging.
+
+        ## Device Encryption Modes
+
+        ### Set Key Length
+        Set encryption key length to match your device firmware's encryption library requirement:
+        * **256-bit key** (32 bytes): set `encryption` to "AES-256-CTR"
+        * **128-bit key** (16 bytes): set `encryption` to "AES-128-CTR"
+        * **128-bit key, IN100 protocol** (16 bytes): set `encryption` to "AES-128-EAX"
+
+        ### Set Counter Source for EID Rotation
+        The Hubble Device SDK rotates through ephemeral IDs (EID) so that devices are anonymous on the network.
+        Specify the `counter_source` based on your hardware capabilities:      
+        * Use "UNIX_TIME" for **time-based encryption**, e.g. for devices with a real time clock (RTC). **This is the default value.**
+        * Use "DEVICE_UPTIME" for **timeless encryption**, e.g. using the device uptime counter to rotate EIDs.
+
+        ### Set EID Rotation Period (AES-128-EAX only)
+        For the IN100 protocol (`encryption` of "AES-128-EAX"), you may optionally override the EID rotation period with `eid_rotation.period_exponent`: the base-2 exponent of the rotation period in seconds (matches the IN100 configuration field). 
+        Must be between 10 and 15 inclusive. 
+        The period defaults to `period_exponent: 15`, corresponding to 32,768 seconds (~9 hours).
         
+        ## Device Metadata
         You can optionally provide `names` and `tags` for each device being provisioned:
         * `names`: An array of device names.
         * `tags`: An array of device tags.
         
-        **Required Scope:** `write-devices`
-
-        ### Response Body
-        * `device.key` is encoded in Base64 format, and automatically compatible with the Hubble Device SDK.
-
+        ## Device Key
+        By default `device.key` is returned encoded in standard Base64 format, and is automatically compatible with the Hubble Device SDK. 
+        Pass `key_format=hex` to receive device.key as a lowercase hexadecimal string instead.
+        
       parameters:
         - $ref: '#/components/parameters/orgIdPathParam'
+        - $ref: '#/components/parameters/deviceKeyFormatQueryParam'
         - $ref: '#/components/parameters/contentTypeJsonHeader'
       requestBody:
         required: true
@@ -438,9 +483,7 @@ paths:
                   default: 1
                   description: Number of devices to provision
                 encryption:
-                  type: string
-                  enum: [ AES-256-CTR, AES-128-CTR, NONE ]
-                  description: Encryption type to use for the devices
+                  $ref: '#/components/schemas/deviceEncryption'
                 names:
                   type: array
                   items:
@@ -455,6 +498,56 @@ paths:
                   description: | 
                     Optional array of tag maps for each device. 
                     If provided, the length must match the number of devices being provisioned.
+                eid_rotation:
+                  $ref: '#/components/schemas/eidRotation'
+                  description: |
+                    Ephemeral ID (EID) rotation configuration for provisioned devices.
+                    `counter_source` default is "UNIX_TIME".
+                install_locations:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/installLocation'
+                  description: |
+                    Optional array of install locations for each provisioned device.
+                    If provided, the length must match the number of devices being provisioned.
+              example:
+                n_devices: 1
+                encryption: AES-256-CTR
+                names:
+                  - my-device
+            examples:
+              encryptedProtocolUnixTime:
+                summary: AES-CTR + UNIX_TIME eid_rotation
+                description: |
+                  Default-style encrypted device. Omit `eid_rotation` or set only `counter_source` to `UNIX_TIME`.
+                value:
+                  n_devices: 1
+                  encryption: AES-256-CTR
+                  names:
+                    - sensor-001
+              encryptedProtocolDeviceUptime:
+                summary: AES-CTR + DEVICE_UPTIME eid_rotation
+                description: |
+                  Configure a device to leverage its uptime as the EID rotation counter source used for encryption.
+                value:
+                  n_devices: 1
+                  encryption: AES-128-CTR
+                  names:
+                    - uptime-sensor
+                  eid_rotation:
+                    counter_source: DEVICE_UPTIME
+              encryptedProtocolIN100:
+                summary: AES-128-EAX (IN100 protocol) with DEVICE_UPTIME
+                description: |
+                  Provision a device using the IN100 protocol (AES-EAX authenticated encryption).
+                value:
+                  n_devices: 1
+                  encryption: AES-128-EAX
+                  names:
+                    - in100-sensor
+                  eid_rotation:
+                    counter_source: DEVICE_UPTIME
+                    period_exponent: 15
       responses:
         '200':
           description: Devices provisioned
@@ -489,31 +582,69 @@ paths:
                                   type: integer
                                   format: uint8
                                   description: Protocol version number
+                        eid_rotation:
+                          $ref: '#/components/schemas/eidRotation'
+                          description: EID rotation configuration for the device
                         network_id:
                           type: integer
                           description: Network ID for the device, if applicable
                         key:
                           type: string
-                          format: byte
-                          description: Encryption key for the device in Base64 format, if applicable.
+                          description: |
+                            Encryption key for the device, when applicable.
+                            Default Base64-encoded bytes (when key_format omitted or key_format=base64).
+                            With key_format=hex: lowercase hexadecimal string.
+                        install_location:
+                          $ref: '#/components/schemas/installLocation'
               examples:
-                encryptedProtocol:
+                encryptedProtocolUnixTime:
+                  summary: Matches AES-CTR + UNIX_TIME eid_rotation
                   value:
                     devices:
                       - device_id: "6ea53e36-b7fb-429f-8c2e-d536cab71089"
+                        name: sensor-001
+                        created_ts: 1734567890
+                        tags:
+                          _env: production
                         protocol:
                           terrestrial:
                             version: 0
+                        eid_rotation:
+                          counter_source: UNIX_TIME
                         key: "YWJjZGVmZw=="
 
-                unencryptedProtocol:
+                encryptedProtocolDeviceUptime:
+                  summary: Matches AES-CTR + DEVICE_UPTIME eid_rotation
                   value:
                     devices:
-                      - device_id: "6ea53e36-b7fb-429f-8c2e-d536cab71089"
+                      - device_id: "7fb53e36-b7fb-429f-8c2e-d536cab71090"
+                        name: uptime-sensor
+                        created_ts: 1734567891
+                        tags:
+                          _env: production
                         protocol:
                           terrestrial:
-                            version: 1
-                        network_id: 1234567
+                            version: 0
+                        eid_rotation:
+                          counter_source: DEVICE_UPTIME
+                        key: "YWJjZGVmZw=="
+
+                encryptedProtocolIN100:
+                  summary: Matches AES-128-EAX (IN100 protocol) with DEVICE_UPTIME
+                  value:
+                    devices:
+                      - device_id: "8ab53e36-b7fb-429f-8c2e-d536cab71091"
+                        name: in100-sensor
+                        created_ts: 1734567892
+                        tags:
+                          _env: production
+                        protocol:
+                          terrestrial:
+                            version: 2
+                        eid_rotation:
+                          counter_source: DEVICE_UPTIME
+                          period_exponent: 15
+                        key: "YWJjZGVmZw=="
         '400':
           $ref: '#/components/responses/ErrorBadRequest'
         '500':
@@ -524,39 +655,43 @@ paths:
       tags:
         - Devices
       operationId: list-devices
+      x-criticality: high
       summary: List Devices
       description: |
-        Returns pages of registered devices for your organization depending on the provided filters.
+        Returns all devices for your organization.
 
         **Required Scope:** `read-devices`
-        
-        ## Timestamp Filters
-        Timestamp filters can be used to trim down the search results.
-        For simpliticy, we currently only support the `between:after_timestamp:before_timestamp` operator.
-        The after_timestamp value is inclusive and the before_timestamp value is exclusive.
-        
-        Some example filters you might be interested in:
-        - Unused devices: `filter_most_recent_packet_ts=between:0:1`
-        - Recently Active Devices: `filter_most_recent_packet_ts=between:{timestamp_one_day_ago}:{timestamp_now}`
-        - Inactive Devices: `filter_most_recent_packet_ts=between:1:{timestamp_one_week_ago}`
-        - Recently Registered Devices: `filter_created_ts=between:{timestamp_one_day_ago}:{timestamp_now}`
-        
-        ## Total Devices Count
-        The first page of results includes a `total_devices` field indicating the total number of devices 
-        matching the query criteria. This field is not included in subsequent pages.
-        
-        ## Most Recent Packet
-        - *Periodically Updated*
-        The recent packet information returned in this endpoint leverages periodically updated packet data. 
-        It is not updated in real-time or atomically with packet data.
-        The most recent packets for an organization are available from the Packet Retrieval endpoint.
 
-        - *Sorting Caveats*
-        While sorting on most recent packet is supported, it is not recommended to actually page all devices in this way.
-        This is mostly provided to quickly see the oldest inactive device or the newest active device in an organization.
-        If sort_ascending is true, the pagination may return duplicate values since a device with a new most_recent_packet could be returned in subsequent pages.
-        If sort_ascending is false, the pagination may skip devices that receive new most_recent_packet data during the pagination.
-        Finally, when sorting by most recent packet, the results will not include devices that have received no packets.
+        ## Overview
+        Use this endpoint to manage your device inventory and map Hubble-registered devices to your system. 
+        (To consume a stream of incoming data, use the **Retrieve Organization Packets** endpoint.)
+
+        ## Query Parameters
+        
+        ### Timestamp Filters
+        Use timestamp filters to trim down the search results.
+        * For simpliticy, we support the `between:{after_timestamp}:{before_timestamp}` operator.
+        * The `after_timestamp` value is inclusive and the `before_timestamp` value is exclusive.
+
+        ### Recent Packet
+        Each device may return a `most_recent_packet` object. This is a sample packet that is periodically refreshed.
+        * **Latency:** provided data is not updated in real-time or atomically with packet data.
+        * **Availability:** registered devices that have never sent a packet will have an empty `most_recent_packet` field.
+
+        :::warning
+        **This endpoint should not be used to request packet data.** See "Retrieve Organization Packets". 
+        :::
+
+        When sorting by `most_recent_packet`,
+        - Devices that have never sent a packet are included in results and sort to the beginning (ascending) or end (descending) of the page.
+        - If `sort_ascending` is true, the pagination may return duplicate values since a device with a new `most_recent_packet` could be returned in subsequent pages.
+        - If `sort_ascending` is false, the pagination may skip devices that receive new `most_recent_packet` data during the pagination.
+        
+        ## Example Queries
+        - **Unused devices:** `filter_most_recent_packet_ts=between:0:1`
+        - **Recently Active Devices:** `filter_most_recent_packet_ts=between:{timestamp_one_day_ago}:{timestamp_now}`
+        - **Inactive Devices:** `filter_most_recent_packet_ts=between:1:{timestamp_one_week_ago}`
+        - **Recently Registered Devices:** `filter_created_ts=between:{timestamp_one_day_ago}:{timestamp_now}`
         
       parameters:
         - $ref: '#/components/parameters/orgIdPathParam'
@@ -572,7 +707,7 @@ paths:
           description: Device Pages
           headers:
             Continuation-Token:
-              $ref: '#/components/parameters/continuationTokenHeader'
+              $ref: '#/components/headers/ContinuationTokenHeader'
           content:
             application/json:
               schema:
@@ -582,11 +717,6 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/organizationDevice'
-                  total_devices:
-                    type: integer
-                    description: |
-                      Total number of devices matching the query criteria.
-                      This field is only present on the first page of results.
         '400':
           $ref: '#/components/responses/ErrorBadRequest'
         '500':
@@ -596,16 +726,16 @@ paths:
       tags:
         - Devices
       operationId: batch-update-devices
+      x-criticality: high
       summary: Batch Update Devices
       description: |
         Update multiple registered devices belonging to your organization in a single request.
         
         **Required Scope:** `write-devices`
         
-        ## Limitations
+        ## Overview
         - A maximum of 1000 devices can be updated in a single request.
-        - Each update item must include a `device_id` and at least one update field.
-        - In the event of an internal error, some updates may be applied and others may not. Each update is idempotent and the whole request can be retried again to ensure a consistent update across the batch.
+        - Each update is idempotent. In the event of an internal error (i.e. `5xx`) some updates may be applied and others may not. Each update is idempotent and the whole request can be retried again to ensure a consistent update across the batch.
       parameters:
         - $ref: '#/components/parameters/orgIdPathParam'
       requestBody:
@@ -619,9 +749,7 @@ paths:
               properties:
                 updates:
                   type: array
-                  minItems: 1
-                  maxItems: 1000
-                  description: Array of device update operations
+                  description: Array of device update operations, up to 1000.
                   items:
                     type: object
                     required:
@@ -635,6 +763,8 @@ paths:
                       set_tags:
                         $ref: '#/components/schemas/deviceTags'
                         description: Set the device tags
+                      set_install_location:
+                        $ref: '#/components/schemas/installLocation'
             examples:
               updateNames:
                 value:
@@ -687,15 +817,65 @@ paths:
         '500':
           $ref: '#/components/responses/ErrorInternalServer'
 
+    delete:
+      tags:
+        - Devices
+      operationId: batch-delete-devices
+      x-criticality: high
+      summary: Batch Delete Devices
+      description: |
+        Delete multiple registered devices from your organization in a single request.
+        
+        **Required Scope:** `write-devices`
+        
+        ## Overview
+        - A maximum of 1000 devices can be deleted in a single request.
+        - Each delete is idempotent. In the event of an internal error (i.e. `5xx`) some deletions may be applied and others may not. The whole request can be retried again to ensure a consistent deletion across the batch.
+      parameters:
+        - $ref: '#/components/parameters/orgIdPathParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - device_ids
+              properties:
+                device_ids:
+                  type: array
+                  description: Array of device IDs to delete, up to 1000.
+                  items:
+                    $ref: '#/components/schemas/deviceId'
+            examples:
+              deleteMultipleDevices:
+                value:
+                  device_ids:
+                    - "6ea53e36-b7fb-429f-8c2e-d536cab71089"
+                    - "7fb64f47-c8gc-530g-9d3f-e647dbc8219a"
+                    - "8gc75g58-d9hd-641h-0e4g-f758ecd932b0"
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ErrorBadRequest'
+        '500':
+          $ref: '#/components/responses/ErrorInternalServer'
+
   /api/org/{org_id}/devices/{device_id}:
     get:
       tags:
         - Devices
       operationId: get-device
+      x-criticality: high
       summary: Get Device
       description: |
         Return a specific registered device belonging to your organization.
-        
+
         **Required Scope:** `read-devices`
       parameters:
         - $ref: '#/components/parameters/orgIdPathParam'
@@ -716,6 +896,7 @@ paths:
       tags:
         - Devices
       operationId: update-device
+      x-criticality: high
       summary: Update Device
       description: |
         Update a registered device belonging to your organization.
@@ -735,6 +916,8 @@ paths:
                   $ref: '#/components/schemas/deviceName'
                 set_tags:
                   $ref: '#/components/schemas/deviceTags'
+                set_install_location:
+                  $ref: '#/components/schemas/installLocation'
       responses:
         '200':
           description: Updated Device
@@ -746,51 +929,105 @@ paths:
           $ref: '#/components/responses/ErrorBadRequest'
         '500':
           $ref: '#/components/responses/ErrorInternalServer'
+
+    delete:
+      tags:
+        - Devices
+      operationId: delete-device
+      x-criticality: high
+      summary: Delete Device
+      description: |
+        Delete a registered device from your organization.
+        
+        **Required Scope:** `write-devices`
+      parameters:
+        - $ref: '#/components/parameters/orgIdPathParam'
+        - $ref: '#/components/parameters/deviceIdPathParam'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ErrorBadRequest'
+        '500':
+          $ref: '#/components/responses/ErrorInternalServer'
         
   /api/org/{org_id}/packets:
     get:
       tags:
         - Packets
       operationId: retrieve-organization-packets
+      x-criticality: high
       summary: Retrieve Organization Packets
       description: |
-        Retrieve all packets for your organization.
+        Stream or query packets for your organization.
         
         **Required Scope:** `read-packets`
-      
-        ## Overview
-        This endpoint functions like a streaming technology where `Continuation-Token` points to a location in the stream that your consumer has reached. 
-        Packets are ordered based on when they enter the stream, which corresponds to when the packet was received by Hubble Network. 
-      
-        ### Request Parameters
-        **Continuation-Token:** When a `Continuation-Token` value is provided all other query parameters are unused. 
-        The parameter values used when creating the `Continuation-Token` are persisted in the token for re-use across all requests.
         
-        **start/end:** When no `Continuation-Token` exists, the timestamp query parameters can be used to pick a starting point in the stream.
-        * `start` time (optional) defaults to 7 days ago when not specified. 
-        * `end` time (optional) will page indefinitely when not specified in order to return more data as it becomes available, and otherwise pages until the end has been reached. Granular packet data is available up to 30 days in the past.
-      
+        ## Overview
+        This endpoint acts as a data stream. Use the `Continuation-Token` to track your consumer's position in the stream and ingest incrementally.
+        Packets are returned in ascending order based on when they were detected by Hubble Network.
+
+        ## Pagination and Streaming
+        Use the `Continuation-Token` to capture new packets incrementally. 
+        If provided, all other query parameters are ignored, as the token persists the initial query's configuration.
+        
+        ### Response Headers
+        * `Continuation-Token`: provided if more packets are available. The max page size is 1,000 packets. An empty string indicates there are no new packets in the stream.
+        * `Retry-After`: if the stream is empty, this integer provides the recommended number of seconds to wait before your next poll request (max value is 300 seconds).
+                
+        ## Query Parameters (Initial Request)
+        When starting a new stream (no `Continuation-Token` exists) or to query for data from a period of time, use these parameters to begin polling:
+
+        ### Time Period (UTC, in seconds)
+        * `start` time defaults to 7 days ago when not specified. 
+        * Omit `end` time to leave the stream open and poll for new packets as they become available.
+
+        :::tip
+        Granular packet data is available up to **30 days** in the past.
+        :::
+        
         ### Device Filtering
-        This endpoint supports filtering packets by device ID.
-       
-        **device_id:** When a device ID is provided, only packets from that device will be returned. 
-        However, the `end` will not page indefinitely. If `end` is not provided, the endpoint will page until the current time.
-        Device filtering is provided as a convenience for troubleshooting but should not be used for high-volume data retrieval.
+        * When `device_id` is provided, only packets from that device will be returned. 
+        * Note: you cannot page indefinitely for single-device queries. The stream closes when it reaches current time.
+
+        :::warning
+        Device filtering is provided for troubleshooting. It should not be used for high-volume data retrieval.
+        :::
 
         ### Tag Filtering
-        This endpoint supports filtering packets by device **platform tags**: `_env:production`, `_env:sandbox`. (Custom tags are not supported.)
-        When `filter_tags` is provided, only packets with that tag will be returned.
-        The matching criteria uses AND logic between different tag keys, and OR logic when the same tag key is used more than once. 
-        When a `Continuation-Token` is provided, this parameter is unused.  
-     
-        ### Response Headers
-        * `Continuation-Token` will always be returned if there are more data packets to retrieve. Max page size is 1,000 packets. An empty string is returned to indicate that pagination is finished. 
-        * `Retry-After` is an integer number of seconds to delay before requesting another page (max value 300) and is returned if all data packets have been received.
+        * You may filter packet data by device **platform tags**: `_env:production`, `_env:sandbox`. 
+        * **Custom tags are not currently supported.**
 
-        ### Response Body
-        * `device.payload` is encoded in Base64 format.
-        * `device.timestamp` is the timestamp when the data packet was detected by Hubble Network.
-        * `location.timestamp` is the timestamp from the scanning device's most recent GPS lock.
+        ---
+
+        ## Packet Data Definitions (Response)
+
+        ### Location Object
+        For **TERRESTRIAL** packets, all `location` fields represent the scanning gateway's most recent GPS lock:
+        * `location.timestamp` is the timestamp of the location lock.
+        * `location.latitude` and `location.longitude` are the location coordinates.
+        * `location.horizontal_accuracy` and `location.vertical_accuracy` represent accuracy variance in meters.
+
+        For **SATELLITE** packets, `location.timestamp` and `device.timestamp` are identical: both represent the time the packet was detected by the satellite.
+
+        ### Device Object
+        For **TERRESTRIAL** packets,
+        * `device.timestamp` is the timestamp when the data packet was detected by the gateway.
+        * `device.rssi` is the received signal strength measured by the gateway.
+
+        ### Gateway Object
+        For **self-provided** packets (packets your organization contributed and is also reading back, i.e. `provider_id == org_id`), the response optionally includes a top-level `gateway` object. These fields describe the **scanning gateway** that received the BLE advertisement.
+        * `gateway.gateway_id` is the stable gateway UUID issued by Hubble when you register using the Gateway API.
+        * `gateway.service_id` is the normalized 16-bit service UUID from the scanned BLE advertisement (e.g. `fca6`).
+
+        :::note
+        The `gateway` block is **omitted entirely** for packets sourced from a different organization (e.g. third-party crowdsourced traffic), and is also omitted on self-provided packets when no gateway context was attached at ingest.
+        :::
+
       parameters:
         - $ref: '#/components/parameters/orgIdPathParam'
         - $ref: '#/components/parameters/continuationTokenHeader'
@@ -803,9 +1040,9 @@ paths:
           description: A page of packets
           headers:
             'Continuation-Token':
-              $ref: '#/components/parameters/continuationTokenHeader'
+              $ref: '#/components/headers/ContinuationTokenHeader'
             'Retry-After':
-              $ref: '#/components/parameters/retryAfterHeader'
+              $ref: '#/components/headers/RetryAfterHeader'
           content:
             application/json:
               schema:
@@ -814,9 +1051,9 @@ paths:
           description: An error when too many requests have been made to retrieve packets
           headers:
             'Continuation-Token':
-              $ref: '#/components/parameters/continuationTokenHeader'
+              $ref: '#/components/headers/ContinuationTokenHeader'
             'Retry-After':
-              $ref: '#/components/parameters/retryAfterHeader'
+              $ref: '#/components/headers/RetryAfterHeader'
           content:
             application/json:
               schema:
@@ -831,6 +1068,7 @@ paths:
       tags:
         - Packets
       operationId: packet-webhook-example
+      x-criticality: high
       summary: Packet Webhook Example
       description: |
         This endpoint is an example webhook endpoint that each organization can implement in order to receive packet data.
@@ -860,6 +1098,7 @@ paths:
       tags:
         - Platform Metrics
       operationId: get-api-metrics
+      x-criticality: medium
       summary: Get Organization API Metrics
       description: |
         Retrieves API request metrics including total requests, success rate, and time interval-based breakdowns.
@@ -881,9 +1120,7 @@ paths:
                     type: integer
                     description: Total number of API requests in the time period
                   success_rate:
-                    type: number
-                    format: float
-                    description: Success rate of API requests (0-1)
+                    $ref: '#/components/schemas/metricsSuccessRate'
                   buckets:
                     type: array
                     description: Hourly breakdown of metrics
@@ -898,9 +1135,7 @@ paths:
                           type: integer
                           description: Number of requests in this hour
                         success_rate:
-                          type: number
-                          format: float
-                          description: Success rate for this hour (0-1)
+                          $ref: '#/components/schemas/metricsSuccessRate'
         '400':
           $ref: '#/components/responses/ErrorBadRequest'
         '500':
@@ -911,6 +1146,7 @@ paths:
       tags:
         - Platform Metrics
       operationId: get-packet-metrics
+      x-criticality: medium
       summary: Get Organization Packet Metrics
       description: |
         Retrieves packet metrics across a time range providing totals and time interval-based breakdowns.
@@ -932,6 +1168,9 @@ paths:
                   total_packets:
                     type: integer
                     description: Total number of packets in the time period
+                  # total_self_provided_packets:
+                  #   type: integer
+                  #   description: Total number of self-provided packets in the time period
                   buckets:
                     type: array
                     description: A breakdown of packet metrics per time_interval
@@ -943,6 +1182,9 @@ paths:
                         total_packets:
                           type: integer
                           description: Number of packets in this time_interval
+                        # self_provided_packets:
+                        #   type: integer
+                        #   description: Number of self-provided packets in this time_interval
         '400':
           $ref: '#/components/responses/ErrorBadRequest'
         '500':
@@ -953,6 +1195,7 @@ paths:
       tags:
         - Platform Metrics
       operationId: get-webhook-metrics
+      x-criticality: medium
       summary: Get Organization Webhook Metrics
       description: |
         Retrieves webhook metrics including total requests, success rate, and time interval-based breakdowns for webhook events.
@@ -974,9 +1217,7 @@ paths:
                     type: integer
                     description: Total number of webhook requests in the time period
                   success_rate:
-                    type: number
-                    format: float
-                    description: Success rate of webhook requests (0-1)
+                    $ref: '#/components/schemas/metricsSuccessRate'
                   buckets:
                     type: array
                     description: Hourly breakdown of webhook metrics
@@ -989,9 +1230,7 @@ paths:
                           type: integer
                           description: Number of webhook requests in this hour
                         success_rate:
-                          type: number
-                          format: float
-                          description: Success rate for this hour (0-1)
+                          $ref: '#/components/schemas/metricsSuccessRate'
         '400':
           $ref: '#/components/responses/ErrorBadRequest'
         '500':
@@ -1002,9 +1241,14 @@ paths:
       tags:
         - Platform Metrics
       operationId: get-device-metrics
+      x-criticality: medium
       summary: Get Organization Device Metrics
       description: |
-        Retrieves metrics for active and total registered devices over time.
+        Retrieves metrics for active, never active, and total registered devices over time.
+
+        ### Most Recent/Partial Bucket 
+        The most recent bucket, the partial bucket, is not calculated on this endpoint except for when using the hourly time interval.
+        For parsing/syntax consistency, this bucket is still returned with a timestamp and empty values for the active, registered, and never active devices values.
         
         **Required Scope:** `read-platform-metrics`
       parameters:
@@ -1069,6 +1313,7 @@ paths:
       tags:
         - Organizations
       operationId: list-users-in-organization
+      x-criticality: medium
       summary: List Organization Users
       description: |
         Page through users in an organization.
@@ -1099,6 +1344,7 @@ paths:
       tags:
         - Organizations
       operationId: add-user-to-organization
+      x-criticality: medium
       summary: Add User to Organization
       description: |
         Add a user to the organization. 
@@ -1147,6 +1393,7 @@ paths:
       tags:
         - Organizations
       operationId: update-user-in-organization
+      x-criticality: medium
       summary: Update User in Organization
       description: |
         Update a user's metadata and/or role in the organization.
@@ -1196,6 +1443,7 @@ paths:
       tags:
         - Organizations
       operationId: delete-user-from-organization
+      x-criticality: medium
       summary: Delete User from Organization
       description: |
         Remove a user from the organization.
@@ -1225,6 +1473,7 @@ paths:
       tags:
         - Organizations
       operationId: list-pending-invites
+      x-criticality: medium
       summary: List Pending Invites
       description: |
         Page through pending invites to an organization.
@@ -1258,6 +1507,7 @@ paths:
       tags:
         - Organizations
       operationId: invite-user-to-organization
+      x-criticality: medium
       summary: Invite User to Organization
       description: |
         Invite a user to join the organization.
@@ -1301,6 +1551,7 @@ paths:
       tags:
         - Organizations
       operationId: delete-invitation
+      x-criticality: medium
       summary: Delete Invitation
       description: |
         Revoke a pending invitation to the organization.
@@ -1343,6 +1594,7 @@ paths:
       tags:
         - Packet Webhooks
       operationId: create-webhook-endpoint
+      x-criticality: high
       summary: Create a Webhook Endpoint
       description: |
         Register an endpoint that can receive webhook events for packet data.
@@ -1379,6 +1631,7 @@ paths:
       tags:
         - Packet Webhooks
       operationId: list-registered-webhooks
+      x-criticality: high
       summary: List Registered Webhooks
       description: |
         Retrieve a list of registered webhooks.
@@ -1408,6 +1661,7 @@ paths:
       tags:
         - Packet Webhooks
       operationId: update-webhook-endpoint
+      x-criticality: high
       summary: Update a Webhook Endpoint
       description: |
         Update certain fields of a webhook endpoint.
@@ -1445,6 +1699,7 @@ paths:
       tags:
         - Packet Webhooks
       operationId: delete-webhook-endpoint
+      x-criticality: high
       summary: Delete a Webhook Endpoint
       description: |
         Delete a webhook endpoint.
@@ -1473,6 +1728,7 @@ paths:
       tags:
         - Billing
       operationId: get-recent-invoices
+      x-criticality: medium
       summary: Get Recent Invoices
       description: |
         Retrieve the most recent invoices for your organization.
@@ -1496,6 +1752,10 @@ paths:
                         invoice_id:
                           type: string
                           description: the primary id for the invoice
+                        invoice_number:
+                          type: string
+                          description: |
+                            Customer-facing invoice number (e.g. Stripe `number`), matching what appears on the PDF.
                         issue_timestamp:
                           $ref: '#/components/schemas/utcTimestampNumber'
                         due_timestamp:
@@ -1510,7 +1770,7 @@ paths:
                             A status for the invoice. 
                             The invoice starts as a DRAFT and then transitions to PENDING when it is ready to be paid.
                             A fully paid invoice is then COMPLETED.
-                        total:
+                        total_balance:
                           type: number
                           format: float
                           description: |
@@ -1530,6 +1790,7 @@ paths:
       tags:
         - Billing
       operationId: get-invoice-pdf
+      x-criticality: medium
       summary: Get Invoice PDF
       description: |
         Retrieve an invoice PDF.
@@ -1562,6 +1823,7 @@ paths:
       tags:
         - Billing
       operationId: get-billing-usage
+      x-criticality: medium
       summary: Get Billing Usage
       description: |
         Retrieve the most recent billing usage for your organization.
@@ -1592,12 +1854,113 @@ paths:
                           description: |
                             The type of usage recorded.
                         usage_value:
-                          type: number
-                          format: integer
+                          type: integer
                           description: |
                             The usage value for this type and timestamp.
         '400':
           $ref: '#/components/responses/ErrorBadRequest'
+        '500':
+          $ref: '#/components/responses/ErrorInternalServer'
+
+  /api/org/{org_id}/billing/active-devices:
+    get:
+      tags:
+        - Billing
+      operationId: get-billing-active-devices
+      x-criticality: medium
+      summary: List active devices for the current billing period
+      description: |
+        Returns the paginated list of devices that were active during the organization's
+        current Stripe billing period. A device is considered active if its most recent
+        packet timestamp falls within the period.
+
+        Use the `Continuation-Token` header for cursor-based pagination (same pattern as
+        `GET /api/org/{org_id}/devices`).
+
+        **Required Scope:** `read-billing-usage`
+      parameters:
+        - $ref: '#/components/parameters/orgIdPathParam'
+        - $ref: '#/components/parameters/continuationTokenHeader'
+        - $ref: '#/components/parameters/limitQueryParam'
+        - name: network_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [terrestrial, satellite]
+          description: |
+            Filter devices by network type. Omit to include all network types.
+            Requesting `satellite` requires the organization to have satellite access.
+      responses:
+        '200':
+          description: Active devices for the billing period
+          headers:
+            Continuation-Token:
+              $ref: '#/components/headers/ContinuationTokenHeader'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingActiveDevicesResponse'
+        '400':
+          $ref: '#/components/responses/ErrorBadRequest'
+        '403':
+          $ref: '#/components/responses/ErrorForbidden'
+        '500':
+          $ref: '#/components/responses/ErrorInternalServer'
+
+  /api/org/{org_id}/billing/subscription:
+    get:
+      tags:
+        - Billing
+      operationId: get-billing-subscription
+      x-criticality: medium
+      summary: Get current subscription / plan
+      description: |
+        Returns the organization's current self-serve subscription snapshot from Stripe (plan tier, status, billing period fields).
+
+        Timestamps are **Hubble unix-microsecond** integers (not Stripe's second-precision Unix times).
+
+        **Required Scope:** `read-billing-invoices`
+      parameters:
+        - $ref: '#/components/parameters/orgIdPathParam'
+      responses:
+        '200':
+          description: Subscription snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSubscription'
+        '403':
+          $ref: '#/components/responses/ErrorForbidden'
+        '500':
+          $ref: '#/components/responses/ErrorInternalServer'
+
+  /api/org/{org_id}/billing/payment-method:
+    get:
+      tags:
+        - Billing
+      operationId: get-billing-payment-method
+      x-criticality: medium
+      summary: List saved card payment methods
+      description: |
+        Returns every **card** payment method attached to the org's Stripe customer (self-serve; no manual Dashboard "invoice default" required).
+
+        `default_payment_method_id` is the Stripe Customer's **invoice** default (`pm_...`) when set; it may be empty even when `payment_methods` is non-empty.
+
+        **Required Scope:** `read-billing-invoices`
+      parameters:
+        - $ref: '#/components/parameters/orgIdPathParam'
+      responses:
+        '200':
+          description: Saved cards (empty array if none)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingPaymentMethodsResponse'
+        '403':
+          $ref: '#/components/responses/ErrorForbidden'
+        '404':
+          $ref: '#/components/responses/ErrorNotFound'
         '500':
           $ref: '#/components/responses/ErrorInternalServer'
 
@@ -1623,6 +1986,18 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/deviceId'
+
+    deviceKeyFormatQueryParam:
+      name: key_format
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: [base64, hex]
+        default: base64
+      description: |
+        Encoding for `device.key` in the response. `base64` (default) returns standard Base64;
+        `hex` returns a lowercase hexadecimal string.
 
     webhookIdPathParam:
       name: webhook_id
@@ -1843,11 +2218,144 @@ components:
         The query param can be used multiple times to form a list of tags.
         Packet matching criteria uses AND logic when different tag keys are used in a list of tags, and OR logic when the same tag key is used more than once.
 
+  headers:
+    ContinuationTokenHeader:
+      description: A token to indicate how to continue paging
+      schema:
+        type: string
+
+    RetryAfterHeader:
+      description: |
+        The number of seconds to wait to attempt a retry.
+        When attached to a 200, this is a suggestion because the most recent data has been retrieved already.
+        When attached to a 429, this delay is a recommendation to reduce repeat 429s.
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 300
+
   schemas:
     orgId:
       type: string
       format: uuid
       description: The ID for an organization
+
+    BillingSubscription:
+      type: object
+      required:
+        - plan
+        - status
+      properties:
+        plan:
+          type: string
+          enum:
+            - GROWTH
+            - SCALE
+            - ENTERPRISE
+            - SANDBOX
+        status:
+          type: string
+          description: Stripe subscription status, or `none` when there is no subscription.
+        current_period_start:
+          type: integer
+          format: int64
+          description: Start of the current billing period (Hubble unix-microsecond timestamp), if applicable.
+        current_period_end:
+          type: integer
+          format: int64
+          description: End of the current billing period (Hubble unix-microsecond timestamp), if applicable.
+        next_payment_date:
+          type: integer
+          format: int64
+          description: Approximate next charge date (Hubble unix-microsecond timestamp), if applicable.
+        cancel_at_period_end:
+          type: boolean
+        prepaid_devices:
+          type: integer
+        price_monthly_cents:
+          type: integer
+          format: int64
+        overage_per_device_cents:
+          type: integer
+          format: int64
+
+    BillingPaymentMethodCard:
+      type: object
+      required:
+        - id
+        - type
+      properties:
+        id:
+          type: string
+          description: Stripe PaymentMethod id (`pm_...`)
+        type:
+          type: string
+          example: card
+        brand:
+          type: string
+          example: visa
+        last4:
+          type: string
+        exp_month:
+          type: integer
+          format: int64
+        exp_year:
+          type: integer
+          format: int64
+
+    BillingPaymentMethodsResponse:
+      type: object
+      required:
+        - payment_methods
+      properties:
+        payment_methods:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingPaymentMethodCard'
+        default_payment_method_id:
+          type: string
+          description: Customer invoice_settings.default_payment_method when set
+
+    BillingActiveDevicesResponse:
+      type: object
+      required:
+        - devices
+        - period_start
+        - period_end
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/BillingActiveDevice'
+        period_start:
+          type: string
+          format: date-time
+          description: Start of the current billing period (ISO 8601).
+        period_end:
+          type: string
+          format: date-time
+          description: End of the current billing period (ISO 8601).
+
+    BillingActiveDevice:
+      type: object
+      required:
+        - device_id
+        - name
+      properties:
+        device_id:
+          type: string
+          description: The device identifier.
+        name:
+          type: string
+          description: The device display name.
+        network_type:
+          type: string
+          enum: [terrestrial, satellite]
+          description: The network on which the device was most recently active.
+        last_active:
+          type: number
+          format: double
+          description: Unix timestamp (seconds, fractional) of the device's most recent packet.
 
     apiKey:
       type: string
@@ -1876,19 +2384,46 @@ components:
 
     deviceId:
       type: string
+      format: uuid
       description: Primary UUID identifier for a registered device
 
     deviceTags:
       type: object
       additionalProperties:
         type: string
-        enum: [_env: production, _env: sandbox]
       description: |
         Tags are user-defined key/value pairs that can be attributed to a device. 
         A device may have up to 10 tags.
         **Custom tags:** create your own tags with `key` length up to 32 characters and `value` length up to 128 characters.
         **Platform tags:** use Hubble-defined tags to organize devices.
         - `_env` tag: `production` indicates if a device belongs to the live environment, and `sandbox` for the test environment. A device will always have an `_env` tag assigned.
+      example:
+        _env: production
+
+    eidRotation:
+      type: object
+      description: |
+        Configuration for EID (Ephemeral ID) rotation on a device.
+        EID rotation allows devices to use rotating ephemeral identifiers based on the specified counter source.
+        When not specified, devices will use the UNIX_TIME counter source which relies on the device knowing an accurate epoch time.
+        The DEVICE_UPTIME counter source enables EID rotation without requiring a real-time clock.
+
+      properties:
+        counter_source:
+          type: string
+          enum: [UNIX_TIME, DEVICE_UPTIME]
+          description: |
+            The counter source used for EID rotation.
+            * `UNIX_TIME` - Counter is based on the current Unix (epoch) time.
+            * `DEVICE_UPTIME` - Counter is based on the device's uptime.
+        period_exponent:
+          type: integer
+          minimum: 10
+          maximum: 15
+          default: 15
+          description: |
+            Base-2 exponent of the EID rotation period in seconds, used only with `encryption` of "AES-128-EAX" (IN100 protocol).
+            Matches the IN100 hardware's configuration field. Must be between 10 (~17 minutes) and 15 (~9 hours) inclusive.
 
     utcTimestampNumber:
       type: number
@@ -1906,6 +2441,13 @@ components:
       description: | 
         Start of the bucket in ISO 8601 format.
         For example: `2025-04-25T14:01:54Z`. 
+
+    metricsSuccessRate:
+      type: number
+      format: float
+      description: |
+        Success rate of requests (0-1). 
+        When total requests is 0, the success rate defaults to 1.0 or 100%.
 
     webhookId:
       type: string
@@ -2103,6 +2645,35 @@ components:
           type: string
           description: An email address
 
+    installLocation:
+      type: object
+      description: |
+        Fixed installation location of a device.
+        To clear a previously set location, send lat/long of 0,0.
+      required: [lat, long]
+      properties:
+        lat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          description: Latitude in Decimal Degrees DDD.DDDDD°
+        long:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          description: Longitude in Decimal Degrees DDD.DDDDD°
+        location_name:
+          type: string
+          maxLength: 500
+          description: Human-readable label for the location.
+
+    deviceEncryption:
+      type: string
+      enum: [AES-256-CTR, AES-128-CTR, AES-128-EAX, NONE]
+      description: Encryption mode configured for the device at registration.
+
     organizationDevice:
       type: object
       required: [name, id, created_ts, tags]
@@ -2115,6 +2686,12 @@ components:
           $ref: '#/components/schemas/utcTimestampInteger'
         tags:
           $ref: '#/components/schemas/deviceTags'
+        encryption:
+          $ref: '#/components/schemas/deviceEncryption'
+        eid_rotation:
+          $ref: '#/components/schemas/eidRotation'
+        install_location:
+          $ref: '#/components/schemas/installLocation'
         most_recent_packet:
           type: object
           description: |
@@ -2219,6 +2796,29 @@ components:
         timestamp:
           $ref: '#/components/schemas/utcTimestampNumber'
 
+    gateway:
+      type: object
+      description: |
+        Metadata about the scanning gateway that received this packet — the relay
+        that detected the BLE advertisement, not the device that emitted it.
+        Only present on self-provided packets (`provider_id == org_id`) where
+        gateway context was attached at ingest. Both fields are optional.
+      properties:
+        gateway_id:
+          type: string
+          format: uuid
+          description: |
+            Stable unique identifier of the gateway device that received the packet.
+            This is the gateway UUID issued at registration time and is consistent
+            across all packets from the same gateway.
+        service_id:
+          type: string
+          description: |
+            Normalized 16-bit BLE service UUID that the advertisement was scanned
+            under (lowercase hex, e.g. `fca6` for Hubble packets). Identifies which
+            BLE service profile the gateway matched when it captured this packet.
+          example: "fca6"
+
     packet:
       type: object
       properties:
@@ -2255,6 +2855,8 @@ components:
         network_type:
           type: string
           enum: [TERRESTRIAL, SATELLITE]
+        gateway:
+          $ref: '#/components/schemas/gateway'
 
     packetBatch:
       type: object
@@ -2319,3 +2921,23 @@ components:
             code: 401
             description: "Authentication is required and has failed or has not been provided."
             name: "Unauthorized"
+    ErrorForbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/errorResponse'
+          example:
+            code: 403
+            description: "The authenticated principal is not allowed to perform this operation."
+            name: "Forbidden"
+    ErrorNotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/errorResponse'
+          example:
+            code: 404
+            description: "The requested resource was not found."
+            name: "Not Found"

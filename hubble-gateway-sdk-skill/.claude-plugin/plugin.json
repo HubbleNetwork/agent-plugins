@@ -1,0 +1,28 @@
+{
+  "name": "hubble-gateway-sdk",
+  "version": "1.0.0",
+  "description": "Claude Skill for deploying Hubble Network BLE gateways on Linux: the ready-to-run gateway service for Raspberry Pi and the Python SDK for custom gateways",
+  "author": {
+    "name": "Hubble Network",
+    "email": "support@hubble.com",
+    "url": "https://hubble.com"
+  },
+  "homepage": "https://github.com/HubbleNetwork/gateway-service",
+  "repository": "https://github.com/HubbleNetwork/agent-plugins",
+  "license": "MIT",
+  "keywords": [
+    "hubble",
+    "iot",
+    "bluetooth",
+    "ble",
+    "gateway",
+    "raspberry-pi",
+    "linux",
+    "python",
+    "gps",
+    "systemd"
+  ],
+  "skills": [
+    "./skills/hubble-gateway-sdk"
+  ]
+}
