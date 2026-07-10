@@ -19,9 +19,5 @@
     "gateway",
     "cloud-api",
     "onboarding"
-  ],
-  "agents": [
-    "./agents/hubble-firmware-engineer.md",
-    "./agents/hubble-api-engineer.md"
   ]
 }
